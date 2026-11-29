@@ -173,19 +173,26 @@ def text_check(frame, label, language):
     bounds, psm, expected = OCR_TARGETS[label]
     left, top, right, bottom = bounds
     pixels = crop(frame, bounds)
-    kind = 'P6'
-    if label in ('domain', 'phone'):
-        # Use the same luminance mapping for the two-tone URL and highlighted
-        # phone digits. This keeps the URL divider from reading as punctuation
-        # without changing the crop or the OCR box coordinates.
-        pixels = bytes((77 * red + 150 * green + 29 * blue) >> 8
-                       for red, green, blue in zip(pixels[::3], pixels[1::3], pixels[2::3]))
-        kind = 'P5'
-    pixels = f'{kind}\n{right - left} {bottom - top}\n255\n'.encode() + pixels
-    raw = run('tesseract', ['stdin', 'stdout', '-l', language, '--psm', str(psm), 'tsv'], data=pixels, timeout=12)
-    if len(raw) > 8192:
-        raise ValueError('excessive visibility OCR output')
-    return check_tsv(label, bounds, expected, raw)
+
+    def read_pixels(data, kind):
+        header = f'{kind}\n{right - left} {bottom - top}\n255\n'.encode()
+        raw = run('tesseract', ['stdin', 'stdout', '-l', language, '--psm', str(psm), 'tsv'],
+                  data=header + data, timeout=12)
+        if len(raw) > 8192:
+            raise ValueError('excessive visibility OCR output')
+        return check_tsv(label, bounds, expected, raw)
+
+    def luminance():
+        return bytes((77 * red + 150 * green + 29 * blue) >> 8
+                     for red, green, blue in zip(pixels[::3], pixels[1::3], pixels[2::3]))
+
+    primary = read_pixels(luminance(), 'P5') if label in ('domain', 'phone') else read_pixels(pixels, 'P6')
+    if primary[0] or label not in ('phone', 'whatsapp'):
+        return primary
+    # Orange and white contact text share a strong red channel against the blue
+    # background. Keep the original frame, bounding box and exact-text checks.
+    alternate = read_pixels(pixels[::3] if label == 'phone' else luminance(), 'P5')
+    return alternate if alternate[0] else primary
 
 
 def measure_final_brand_cta(video, alignment, logo_path, language):

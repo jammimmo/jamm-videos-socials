@@ -70,6 +70,28 @@ class BrandCtaEvidenceTest(unittest.TestCase):
                     run_ocr.return_value = tsv([(3, 14, 517, 66, confidence, observed)])
                     self.assertFalse(text_check(None, 'domain', 'fra')[0])
 
+    def test_contact_fallback_requires_exact_text_unchanged_confidence_and_same_pixels(self):
+        for label, accurate, incorrect in (
+            ('phone', '+221 76 944 48 49', '+221 76 944 48 48'),
+            ('whatsapp', 'WhatsApp appels messages', 'WhatsApp appels'),
+        ):
+            bounds, _, _ = OCR_TARGETS[label]
+            left, top, right, bottom = bounds
+            count = (right - left) * (bottom - top)
+            rgb = bytes((245, 158, 39)) * count
+            lines = lambda value, confidence: tsv([(12, 6, 160, 28, confidence, value)])
+            with self.subTest(label=label), patch('audit_tip_v11_brand_cta.crop', return_value=rgb) as crop, \
+                    patch('audit_tip_v11_brand_cta.run') as ocr:
+                for alternate, confidence, expected in ((accurate, 82, True), (incorrect, 96, False), (accurate, 59, False)):
+                    ocr.side_effect = [lines(incorrect, 92), lines(alternate, confidence)]
+                    self.assertEqual(text_check(None, label, 'fra')[0], expected)
+                    data = ocr.call_args.kwargs['data']
+                    sample = 245 if label == 'phone' else (77 * 245 + 150 * 158 + 29 * 39) >> 8
+                    self.assertEqual(data, f'P5\n{right-left} {bottom-top}\n255\n'.encode() + bytes([sample]) * count)
+                self.assertEqual(crop.call_count, 3)
+                ocr.side_effect = [lines(accurate, 95)]
+                self.assertTrue(text_check(None, label, 'fra')[0])
+
     def test_color_pattern_reveals_a_partially_covered_logo(self):
         pixels = bytearray(WIDTH * HEIGHT * 3)
         samples = [(x, y, 210, 110, 10, bucket) for bucket in range(8)
