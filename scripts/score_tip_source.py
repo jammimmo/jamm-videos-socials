@@ -292,7 +292,10 @@ def _score_source(plan, wav, directory, recognize, recognize_window, *, startup=
         return {**report, 'reason': error.reason}
     except ValueError as error:
         details = alignment_failure_diagnostics(error)
-        if phone_gap_allows_remeasurement(plan['segments'], timed, error):
+        # A focused coverage result is already a second observation. A telephone
+        # contradiction there cannot be erased by a new full-file measurement.
+        coverage_checked = any(call['stage'] == 'alignment_coverage' for call in diagnostics)
+        if not coverage_checked and phone_gap_allows_remeasurement(plan['segments'], timed, error):
             details['phone_remeasurement_eligible'] = True
         return {**report, **details}
     except Exception:

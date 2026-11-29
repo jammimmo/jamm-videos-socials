@@ -230,6 +230,7 @@ test('an undecided phone gap can qualify only after one full measurement of the 
       [[{ ...undecided, alignment_code: 'phone_window_unconfirmed' }], false],
       [[{ ...undecided, recognizer_diagnostics: [{ stage: 'model_load', outcome: 'completed' }] }], false],
       [[{ ...undecided, recognizer_diagnostics: [...completed, { stage: 'alignment_phone', outcome: 'completed' }] }], false],
+      [[{ ...undecided, recognizer_diagnostics: [...completed, { stage: 'alignment_coverage', outcome: 'completed' }] }], false],
       [[{ ...undecided, recognizer_diagnostics: [...completed, { stage: 'alignment_greeting', outcome: 'timeout' }] }], false],
     ]) {
       const actions = [], inputs = [], outputs = [];
