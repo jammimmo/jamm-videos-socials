@@ -712,6 +712,33 @@ class CorroboratedSignatureTests(unittest.TestCase):
         self.assertEqual(result['segments'][-1]['id'], 'signature')
         self.assertEqual([self.full, self.focus], originals)
 
+    def test_french_crop_stopping_at_the_farewell_retains_full_recording_evidence(self):
+        # Two decodes of the November 29 recording. Continuation words are
+        # placeholders: only timing and the French farewell/brand receive credit.
+        scale = 59.78 / self.body[-1]['end']
+        self.body = [{**row, 'start': row['start'] * scale, 'end': row['end'] * scale} for row in self.body]
+        self.duration = 64.708
+        self.sound = [(0, self.duration)]
+        def rows(values):
+            return [dict(zip(('word', 'start', 'end', 'probability'), value)) for value in values]
+        full = rows([(' A',59.78,60.42,.109), (' bientôt',60.42,60.76,1.), (' Djam',60.76,61.76,.848),
+                     (' Imo',61.76,62.24,.999), (' autre',62.24,63.32,.586), (' suite',63.32,63.88,.589),
+                     (' finale',63.88,64.26,.833)])
+        focused = rows([(' À',59.68,60.46,.25), (' bientôt.',60.46,60.76,.998)])
+        result = self.compare(full, focused)
+        self.assertEqual(result['segments'][-1]['text'], self.segments[-1]['text'])
+        for bad_full, bad_crop, sound in [
+            ([*full[:2], {**full[2], 'word': 'Jean'}, *full[3:]], focused, self.sound),
+            ([*full[:2], {**full[2], 'probability': .5}, *full[3:]], focused, self.sound),
+            (full[:4], focused, self.sound), (full, focused, [(0, 62.30)]),
+            (full, focused + [{**full[2], 'word': 'ailleurs'}], self.sound),
+            (full, [focused[0], {**focused[1], 'probability': .5}], self.sound),
+            (full, [focused[0], {**focused[1], 'end': 61.5}], self.sound),
+            (full, [{**focused[0], 'end': 59.96}, {**focused[1], 'start': 59.96, 'end': 60.1}], self.sound),
+        ]:
+            with self.subTest(full=bad_full, crop=bad_crop, sound=sound), self.assertRaises(ValueError):
+                self.compare(bad_full, bad_crop, sound=sound)
+
     def test_corroboration_cannot_be_borrowed_from_another_decode_or_a_wrong_brand(self):
         for which in range(2):
             for index, change in [(2, {'word': 'Djan'}), (3, {'word': 'Imu'}),

@@ -452,9 +452,20 @@ def corroborated_dakar_signature(segments, words, split, focused, boundary, soun
     if sum(pair == ('prochains', 'conseils') for pair in zip(observed, observed[1:])) != 1:
         return None
     full = canonical_signature_brand(words[split:], sound, duration, dakar=True)
-    window = canonical_signature_brand(focused, sound, duration, dakar=True)
-    if full is None or window is None:
+    if full is None:
         return None
+    window = canonical_signature_brand(focused, sound, duration, dakar=True)
+    if window is None:
+        # A French-only crop can stop at the farewell on a mixed-language outro.
+        # Keep the complete decode only when the crop confirms the same farewell
+        # and stops before the brand. The full decode already proves the timed
+        # brand and voiced continuation; neither decode certifies the Wolof text.
+        if ([tokens(row['word']) for row in focused] != [['a'], ['bientot']]
+            or not supported_anchor_rows(focused, sound, duration, weak_first=True)
+            or focused[-1]['end'] > full[2]['start'] + .001
+            or any(max(a['start'], b['start']) >= min(a['end'], b['end']) for a, b in zip(full[:2], focused))):
+            return None
+        return full
     # Each pair is recognized in its entirety on the same recording. Require
     # corresponding brand rows to overlap in source time across the two decodes.
     if any(max(a['start'], b['start']) >= min(a['end'], b['end']) for a, b in zip(full[2:4], window[2:4])):
@@ -504,7 +515,7 @@ def align_with_signature_retry(segments, words, duration, sound, recognize_tail,
             retry_error.reason = 'signature_retry_insufficient'
             # The closing gate tokenizes the joined words; align tokenizes each
             # timed row separately. Recheck this one known split spelling on
-            # the same focused decode, without borrowing full-pass words.
+            # measured on one decode at a time, preserving its timestamps.
             normalized_tail = canonical_signature_brand(tail, sound, duration)
             if normalized_tail is None:
                 normalized_tail = corroborated_dakar_signature(segments, words, split, tail, boundary, sound, duration)
