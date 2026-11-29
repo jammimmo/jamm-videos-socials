@@ -10,7 +10,7 @@ from unittest.mock import Mock
 from align_tip_v11 import (
     DOMAIN_BOUNDARY_METHOD, PHONE_WINDOW_EVIDENCE, PhoneEvidenceError, SignatureEvidenceError, align, align_with_phone_retry,
     align_with_signature_retry, recognize_initial_words, recognize_words, report_alignment_failure, tokens,
-    alignment_failure_diagnostics, audible_windows, bounded_domain_boundary, canonical_signature_brand,
+    AlignmentFailure, align_with_missing_speech_window, alignment_failure_diagnostics, audible_windows, bounded_domain_boundary, canonical_signature_brand,
 )
 from audit_tip_v11_speech import recognize_model_wav
 
@@ -53,6 +53,31 @@ def phone_gap():
 
 
 class V11AlignmentTest(unittest.TestCase):
+
+    def test_only_remeasures_one_bounded_audible_gap_after_a_coverage_failure(self):
+        failure = AlignmentFailure('missing', 'script_coverage_low', observed_words_count=3, expected_words=8)
+        rows = [{'word': 'mot', 'start': start, 'end': start + 1, 'probability': .9} for start in [0, 7, 14]]
+        for duration, sound in [(15, []), (15, [(0, 15)]), (48, [(15, 48)])]:
+            with self.subTest(duration=duration, sound=sound):
+                retry = Mock()
+                with self.assertRaises(AlignmentFailure):
+                    align_with_missing_speech_window(Mock(side_effect=failure), rows, duration, sound, retry)
+                retry.assert_not_called()
+        retry = Mock()
+        self.assertEqual(align_with_missing_speech_window(lambda current: 'matched', rows, 15, [(0, 15)], retry), ('matched', rows))
+        retry.assert_not_called()
+        for recovered in [
+            [{'word': 'interdit', 'start': 0, 'end': 3, 'probability': .9}],
+            [{'word': 'incertain', 'start': 3, 'end': 4, 'probability': .5}],
+            [{'word': 'hors', 'start': 6, 'end': 8, 'probability': .9}],
+        ]:
+            with self.subTest(recovered=recovered):
+                retry = Mock(return_value=recovered)
+                check = Mock(side_effect=failure)
+                with self.assertRaises(AlignmentFailure):
+                    align_with_missing_speech_window(check, rows, 15, [(1, 7)], retry)
+                retry.assert_called_once_with(1, 7)
+                check.assert_called_once_with(rows)
     def test_point_contributes_no_word_anchor_or_caption_timing(self):
         words = speech(SEGMENTS)
         index = next(i for i, w in enumerate(words) if w['word'] == 'logement')

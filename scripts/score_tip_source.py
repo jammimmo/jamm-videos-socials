@@ -13,7 +13,7 @@ import wave
 
 from align_tip_v11 import (
     AlignmentFailure, ASR_REVISION, DEFERRED_DOMAIN_CHECKS, PHONE_WORDS, PhoneEvidenceError,
-    SIGNATURE_PREROLL_SECONDS, align_with_phone_retry, alignment_failure_diagnostics, audible_windows, protected_speech,
+    SIGNATURE_PREROLL_SECONDS, align_with_phone_retry, align_with_missing_speech_window, alignment_failure_diagnostics, audible_windows, protected_speech,
     supported_anchor_rows, tokens,
 )
 from audit_tip_v11 import pcm
@@ -274,13 +274,16 @@ def _score_source(plan, wav, directory, recognize, recognize_window, *, startup=
             measured(lambda _: startup(), 'model_load')(source_path)
         recognized = measured(recognize, 'full_audio', 0)(source_path)
         timed = timed_words(recognized)
-        alignment = align_with_phone_retry(
-            plan['segments'], timed, duration, sound,
-            lambda boundary: alignment_window(boundary - SIGNATURE_PREROLL_SECONDS, stage='alignment_signature'), alignment_window,
-            defer_domain=True,
-            opening_pcm=raw,
-            recognize_greeting=lambda boundary: alignment_window(0, boundary, stage='alignment_greeting'),
-        )
+        def align_words(rows):
+            return align_with_phone_retry(plan['segments'], rows, duration, sound,
+                lambda boundary: alignment_window(boundary - SIGNATURE_PREROLL_SECONDS, stage='alignment_signature'), alignment_window,
+                defer_domain=True, opening_pcm=raw,
+                recognize_greeting=lambda boundary: alignment_window(0, boundary, stage='alignment_greeting'))
+
+        alignment, scored_words = align_with_missing_speech_window(align_words, timed, duration, sound,
+            lambda start, end: alignment_window(start, end, stage='alignment_coverage'))
+        if scored_words is not timed:
+            recognized = [(row['word'], row['start'], row['end'], row['probability']) for row in scored_words]
         segments = alignment['segments']
         if 'greetingPositionEvidence' in alignment:
             report['greeting_position'] = {'method': alignment['greetingEvidenceMethod'],
@@ -289,7 +292,10 @@ def _score_source(plan, wav, directory, recognize, recognize_window, *, startup=
         return {**report, 'reason': error.reason}
     except ValueError as error:
         details = alignment_failure_diagnostics(error)
-        if phone_gap_allows_remeasurement(plan['segments'], timed, error):
+        # A focused coverage result is already a second observation. A telephone
+        # contradiction there cannot be erased by a new full-file measurement.
+        coverage_checked = any(call['stage'] == 'alignment_coverage' for call in diagnostics)
+        if not coverage_checked and phone_gap_allows_remeasurement(plan['segments'], timed, error):
             details['phone_remeasurement_eligible'] = True
         return {**report, **details}
     except Exception:

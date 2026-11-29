@@ -44,6 +44,74 @@ class SourceScoringTest(unittest.TestCase):
             return score_source(self.plan, wav, directory, recognizer or recognize, window or Mock(return_value=[]),
                                 inspection_nonce=inspection_nonce)
 
+    def test_rechecks_one_audible_gap_on_the_same_wav_without_overwriting_any_full_pass_words(self):
+        rows = [(row['word'], row['start'], row['end'], .95) for row in speech(self.plan['segments'])]
+        missing = [row for row in rows if 9 <= row[1] < 37]
+        incomplete = [row for row in rows if row not in missing]
+        start = math.floor(max(row[2] for row in incomplete if row[1] < 9) * SAMPLE_RATE) / SAMPLE_RATE
+        def read_gap(path):
+            with wave.open(str(path), 'rb') as source:
+                count = source.getnframes()
+                self.assertLessEqual(count, 30 * SAMPLE_RATE)
+                offset = round(start * SAMPLE_RATE) * 2
+                self.assertEqual(source.readframes(count), self.data[offset:offset + count * 2])
+            return [(word, first - start, last - start, confidence) for word, first, last, confidence in missing]
+
+        retry = Mock(side_effect=read_gap)
+        result = self.run_source(incomplete, window=retry)
+        self.assertEqual(result['status'], 'matched', result.get('reason'))
+        self.assertEqual([call['stage'] for call in result['recognizer_diagnostics']], ['full_audio', 'alignment_coverage'])
+        self.assertEqual(result['narration_wav_sha256'], sha256(self.wav))
+        retry.assert_called_once()
+
+        silent = self.run_source(incomplete, window=Mock(return_value=[]))
+        self.assertEqual(silent['alignment_code'], 'script_coverage_low')
+        wrong_phone = [(('trois' if word == 'deux' else word), first, last, prob) for word, first, last, prob in incomplete]
+        contradicted = self.run_source(wrong_phone, window=read_gap)
+        self.assertEqual(contradicted['status'], 'inconclusive')
+
+    def test_recovered_body_rejects_affirmative_unit_and_named_substitutions_in_their_actual_context(self):
+        segments = [{**scene} for scene in self.plan['segments']]
+        segments[2]['text'] += ' Demandez à Awa le tarif en francs par mètre carré à Dakar pour ce projet.'
+        segments[5]['text'] += ' Contactez aussi Amina pour le dossier à Thiès demain.'
+        self.plan = {**self.plan, 'segments': segments}
+        rows = [(row['word'], row['start'], row['end'], .95) for row in speech(segments)]
+        missing = [row for row in rows if 9 <= row[1] < 37]
+        incomplete = [row for row in rows if row not in missing]
+        start = math.floor(max(row[2] for row in incomplete if row[1] < 9) * SAMPLE_RATE) / SAMPLE_RATE
+        for original, replacement, expected in (
+            ('awa', 'amina', 'inconclusive'), ('dakar', 'thies', 'inconclusive'), ('metre', 'jour', 'inconclusive'),
+            ('francs', 'euros', 'inconclusive'), ('francs', 'franc', 'matched'), ('dakar', 'Dákar', 'matched'),
+            ('awa', None, 'matched'), ('dakar', 'dacar', 'matched'), ('projet', 'dossier', 'matched'),
+        ):
+            with self.subTest(original=original, replacement=replacement):
+                self.assertTrue(any(word == original for word, *_ in missing))
+                focused = [(replacement if word == original else word, first-start, last-start, probability)
+                           for word, first, last, probability in missing if word != original or replacement is not None]
+                retry = Mock(return_value=focused)
+                result = self.run_source(incomplete, window=retry)
+                self.assertEqual(result['status'], expected, result.get('reason'))
+                self.assertNotIn('phone_remeasurement_eligible', result)
+                retry.assert_called_once()
+
+    def test_number_contradicted_inside_an_audible_gap_cannot_trigger_a_second_phone_measurement(self):
+        rows = [(row['word'], row['start'], row['end'], .95) for row in speech(self.plan['segments'])]
+        incomplete = []
+        substitutions = {i + extra for i in (6, 18, 32, 44, 56, 67, 78) for extra in (0, 1)}
+        for i, (word, start, end, probability) in enumerate(rows):
+            if not 97 <= i <= 130:
+                incomplete.append(('brouillard' if i in substitutions else word, start, end, probability))
+        offset = math.floor(rows[96][2] * SAMPLE_RATE) / SAMPLE_RATE
+        focused = [(word if i != 113 else 'trois', start - offset, end - offset, probability)
+                   for i, (word, start, end, probability) in enumerate(rows)
+                   if 97 <= i <= 130 and (not 107 <= i <= 122 or i == 113)]
+        retry = Mock(return_value=focused)
+        result = self.run_source(incomplete, window=retry)
+        self.assertEqual((result['status'], result['alignment_code'], result['matched_words']),
+                         ('inconclusive', 'phone_gap_unconfirmed', 0))
+        self.assertNotIn('phone_remeasurement_eligible', result)
+        retry.assert_called_once()
+
     def test_scores_exact_source_with_bound_pcm_draft_and_model(self):
         report = self.run_source()
         self.assertEqual(report['status'], 'matched')

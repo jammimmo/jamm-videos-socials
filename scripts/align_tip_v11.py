@@ -571,6 +571,75 @@ def supported_anchor_rows(rows, sound, end, *, weak_first=False):
     return True
 
 
+# Equivalent spellings share a unit; ordinary vocabulary remains subject to the usual edit budget.
+ADVICE_UNITS = {alias: unit for unit, spellings in (
+    ('CFA', 'cfa fcfa xof franc francs'), ('EUR', 'euro euros eur'), ('USD', 'dollar dollars usd'),
+    ('m', 'm metre metres'), ('km', 'km kilometre kilometres'), ('m2', 'm2'), ('ha', 'ha hectare hectares'),
+    ('day', 'jour jours journee journees'), ('night', 'nuit nuits'), ('month', 'mois'), ('year', 'an ans annee annees'),
+) for alias in spellings.split()}
+
+
+def recovered_fact_conflicts(scenes, words, start, end):
+    editorial = [s for s in scenes if s['id'] in ('hook', 'step1', 'step2', 'step3', 'takeaway')]
+    # A mid-sentence capital in the approved copy identifies a candidate name.
+    # A different identity must also be named in that draft. An unknown spelling is insufficient.
+    names = {name for scene in editorial for match in re.finditer(r'[^\W_]+', scene['text'])
+             if match.group()[0].isupper() and (prefix := scene['text'][:match.start()].rstrip())
+             and prefix[-1] not in '.!?:' for name in tokens(match.group())}
+    for scene in editorial:
+        if scene['end'] <= start or end <= scene['start']:
+            continue
+        expected = tokens(scene['text'])
+        observed = [(token, middle) for row in words
+                    if scene['start'] <= (middle := (row['start'] + row['end']) / 2) < scene['end']
+                    for token in tokens(row['word'])]
+        actual = [row[0] for row in observed]
+        for tag, i, last, j, stop in difflib.SequenceMatcher(None, expected, actual, autojunk=False).get_opcodes():
+            if (tag != 'replace' or last - i != 1 or stop - j != 1 or not start <= observed[j][1] < end
+                or not (0 < i < len(expected) - 1 and 0 < j < len(actual) - 1)
+                or expected[i-1] != actual[j-1] or expected[last] != actual[stop]):
+                continue
+            approved, heard = expected[i], actual[j]
+            if approved in ADVICE_UNITS and heard in ADVICE_UNITS:
+                if ADVICE_UNITS[approved] != ADVICE_UNITS[heard]:
+                    return True
+            elif approved in names and heard in names:
+                return True
+    return False
+
+
+def align_with_missing_speech_window(align_words, words, duration, sound, recognize_window):
+    """Remeasure one audible interval the decoder left empty. Preserve all its original rows."""
+    try:
+        return align_words(words), words
+    except AlignmentFailure as error:
+        if (error.code != 'script_coverage_low' or not words or not sound
+            or error.metrics['observed_words_count'] >= error.metrics['expected_words']):
+            raise
+        gaps = []
+        left = 0
+        for index in range(len(words) + 1):
+            right = words[index]['start'] if index < len(words) else duration
+            # One native 30-second decoding window. Silence alone is not missing speech.
+            if right - left >= 4 and voiced_overlap(sound, left, right) >= 3:
+                gaps.append((index, left, right))
+            if index < len(words):
+                left = max(left, words[index]['end'])
+        if len(gaps) != 1:
+            raise
+        index, start, end = gaps[0]
+        if end - start > 30:
+            raise
+        focused = recognize_window(start, end)
+        if (not focused or not supported_anchor_rows(focused, sound, end) or focused[0]['start'] < start):
+            raise
+        supplemented = words[:index] + focused + words[index:]
+        alignment = align_words(supplemented)
+        if recovered_fact_conflicts(alignment['segments'], supplemented, start, end):
+            raise
+        return alignment, supplemented
+
+
 def missing_greeting_boundary(segments, words, duration, sound):
     if (len(segments) < 2 or [s['id'] for s in segments[:2]] != ['greeting', 'hook']
         or tokens(segments[0]['text']) != GREETING_WORDS or len(words) < 3 or not sound):
@@ -822,15 +891,18 @@ def main():
         model = WhisperModel(model_path, device='cpu', compute_type='int8',
                              local_files_only=True, cpu_threads=4)
         words = recognize_initial_words(model, args.wav, reviewed_source=args.reviewed_source)
-        try:
-            alignment = align_with_phone_retry(
-                spec['segments'], words, duration, sound,
+        def align_words(rows):
+            return align_with_phone_retry(
+                spec['segments'], rows, duration, sound,
                 lambda boundary: recognize_signature_tail(model, args.wav, boundary),
                 lambda start, end: recognize_audio_window(model, args.wav, start, end),
                 defer_domain=args.defer_domain_to_final,
                 opening_pcm=opening_pcm,
                 recognize_greeting=lambda boundary: recognize_audio_window(model, args.wav, 0, boundary, end_before=True),
             )
+        try:
+            alignment, _ = align_with_missing_speech_window(align_words, words, duration, sound,
+                lambda start, end: recognize_audio_window(model, args.wav, start, end))
         except ValueError as error:
             report_alignment_failure(error, args.failure_code_file)
             raise

@@ -94,7 +94,7 @@ function canRemeasurePhone(speech) {
   return speech.reason === 'phone_evidence_unconfirmed' && speech.alignment_code === 'phone_gap_unconfirmed'
     && speech.matched_words === 0 && speech.phone_remeasurement_eligible === true
     && Array.isArray(calls) && calls.some(call => call?.stage === 'full_audio' && call?.outcome === 'completed')
-    && calls.every(call => call?.outcome === 'completed' && call?.stage !== 'alignment_phone')
+    && calls.every(call => call?.outcome === 'completed' && call?.stage !== 'alignment_phone' && call?.stage !== 'alignment_coverage')
     && sourceIdentityFields.every(key => typeof speech[key] === 'string' && /^[a-f0-9]{64}$/u.test(speech[key]));
 }
 
