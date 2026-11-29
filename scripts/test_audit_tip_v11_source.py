@@ -44,6 +44,32 @@ class SourceScoringTest(unittest.TestCase):
             return score_source(self.plan, wav, directory, recognizer or recognize, window or Mock(return_value=[]),
                                 inspection_nonce=inspection_nonce)
 
+    def test_rechecks_one_audible_gap_on_the_same_wav_without_overwriting_any_full_pass_words(self):
+        rows = [(row['word'], row['start'], row['end'], .95) for row in speech(self.plan['segments'])]
+        missing = [row for row in rows if 9 <= row[1] < 37]
+        incomplete = [row for row in rows if row not in missing]
+        start = math.floor(max(row[2] for row in incomplete if row[1] < 9) * SAMPLE_RATE) / SAMPLE_RATE
+        def read_gap(path):
+            with wave.open(str(path), 'rb') as source:
+                count = source.getnframes()
+                self.assertLessEqual(count, 30 * SAMPLE_RATE)
+                offset = round(start * SAMPLE_RATE) * 2
+                self.assertEqual(source.readframes(count), self.data[offset:offset + count * 2])
+            return [(word, first - start, last - start, confidence) for word, first, last, confidence in missing]
+
+        retry = Mock(side_effect=read_gap)
+        result = self.run_source(incomplete, window=retry)
+        self.assertEqual(result['status'], 'matched', result.get('reason'))
+        self.assertEqual([call['stage'] for call in result['recognizer_diagnostics']], ['full_audio', 'alignment_coverage'])
+        self.assertEqual(result['narration_wav_sha256'], sha256(self.wav))
+        retry.assert_called_once()
+
+        silent = self.run_source(incomplete, window=Mock(return_value=[]))
+        self.assertEqual(silent['alignment_code'], 'script_coverage_low')
+        wrong_phone = [(('trois' if word == 'deux' else word), first, last, prob) for word, first, last, prob in incomplete]
+        contradicted = self.run_source(wrong_phone, window=read_gap)
+        self.assertEqual(contradicted['status'], 'inconclusive')
+
     def test_scores_exact_source_with_bound_pcm_draft_and_model(self):
         report = self.run_source()
         self.assertEqual(report['status'], 'matched')

@@ -571,6 +571,35 @@ def supported_anchor_rows(rows, sound, end, *, weak_first=False):
     return True
 
 
+def align_with_missing_speech_window(align_words, words, duration, sound, recognize_window):
+    """Remeasure one audible interval the decoder left empty. Preserve all its original rows."""
+    try:
+        return align_words(words), words
+    except AlignmentFailure as error:
+        if (error.code != 'script_coverage_low' or not words or not sound
+            or error.metrics['observed_words_count'] >= error.metrics['expected_words']):
+            raise
+        gaps = []
+        left = 0
+        for index in range(len(words) + 1):
+            right = words[index]['start'] if index < len(words) else duration
+            # One native 30-second decoding window. Silence alone is not missing speech.
+            if right - left >= 4 and voiced_overlap(sound, left, right) >= 3:
+                gaps.append((index, left, right))
+            if index < len(words):
+                left = max(left, words[index]['end'])
+        if len(gaps) != 1:
+            raise
+        index, start, end = gaps[0]
+        if end - start > 30:
+            raise
+        focused = recognize_window(start, end)
+        if (not focused or not supported_anchor_rows(focused, sound, end) or focused[0]['start'] < start):
+            raise
+        supplemented = words[:index] + focused + words[index:]
+        return align_words(supplemented), supplemented
+
+
 def missing_greeting_boundary(segments, words, duration, sound):
     if (len(segments) < 2 or [s['id'] for s in segments[:2]] != ['greeting', 'hook']
         or tokens(segments[0]['text']) != GREETING_WORDS or len(words) < 3 or not sound):
@@ -822,15 +851,18 @@ def main():
         model = WhisperModel(model_path, device='cpu', compute_type='int8',
                              local_files_only=True, cpu_threads=4)
         words = recognize_initial_words(model, args.wav, reviewed_source=args.reviewed_source)
-        try:
-            alignment = align_with_phone_retry(
-                spec['segments'], words, duration, sound,
+        def align_words(rows):
+            return align_with_phone_retry(
+                spec['segments'], rows, duration, sound,
                 lambda boundary: recognize_signature_tail(model, args.wav, boundary),
                 lambda start, end: recognize_audio_window(model, args.wav, start, end),
                 defer_domain=args.defer_domain_to_final,
                 opening_pcm=opening_pcm,
                 recognize_greeting=lambda boundary: recognize_audio_window(model, args.wav, 0, boundary, end_before=True),
             )
+        try:
+            alignment, _ = align_with_missing_speech_window(align_words, words, duration, sound,
+                lambda start, end: recognize_audio_window(model, args.wav, start, end))
         except ValueError as error:
             report_alignment_failure(error, args.failure_code_file)
             raise
