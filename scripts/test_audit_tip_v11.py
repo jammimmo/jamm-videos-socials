@@ -255,6 +255,26 @@ class V11FinalEvidenceTest(unittest.TestCase):
                                           mix_wav_sha256='b' * 64)['status'], 'inconclusive')
         unused.assert_not_called()
 
+    def test_an_isolated_peak_only_passes_with_identical_pcm_and_stereo_packets(self):
+        self.voice *= 8
+        self.final.extend(self.final[48:] * 7)
+        self.add_local_noise(self.final, SAMPLE_RATE, AUDIO_PRESERVATION_WINDOW, fraction=.58)
+        expected = self.final.tobytes()
+        witness = ('a' * 64, 'a' * 64)
+        for samples, packets, status in (
+            (expected, witness, 'matched'),
+            (expected[:-2] + b'xx', witness, 'inconclusive'),
+            (expected, ('a' * 64, 'b' * 64), 'inconclusive'),
+        ):
+            with self.subTest(status=status, samples_match=samples == expected):
+                result = self.preservation(self.final, reference_proof=lambda: (samples, *packets),
+                                           mix_wav_sha256='b' * 64)
+                self.assertGreater(result['worst_residual_to_limit_ppm'], 2_000_000)
+                self.assertEqual(result['codec_v2_rejection']['check'], 'peak_residual')
+                self.assertEqual(result['status'], status)
+                if status == 'matched':
+                    self.assertIn(result['codec_v2_rejection']['window'], result['codec_reference']['over_limit_indices'])
+
     def test_contact_ocr_preserves_meaningful_punctuation_and_digits(self):
         phone = normalized_ocr_text('phone', '+221 76 944 48 49')
         self.assertNotEqual(phone, normalized_ocr_text('phone', '221 76 944 48 49'))

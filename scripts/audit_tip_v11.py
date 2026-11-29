@@ -346,6 +346,7 @@ def measure_audio_preservation(alignment, narration, mix, decoded_pcm, lag, effe
     if offsets[-1] != last:
         offsets.append(last)
     worst = 0.0
+    worst_index = 0
     over_limit = []
     for index, offset in enumerate(offsets):
         expected = [sample * gain for sample in mix[offset:offset + window]]
@@ -353,7 +354,8 @@ def measure_audio_preservation(alignment, narration, mix, decoded_pcm, lag, effe
         residual = math.sqrt(sum((observed - reference) ** 2 for reference, observed
                                  in zip(expected, aligned[offset:offset + window])) / window)
         ratio = residual / max(AUDIO_PRESERVATION_FLOOR, AUDIO_PRESERVATION_RMS_RATIO * reference_rms)
-        worst = max(worst, ratio)
+        if ratio > worst:
+            worst, worst_index = ratio, index
         if ratio > 1:
             over_limit.append(index)
     result.update({
@@ -362,15 +364,17 @@ def measure_audio_preservation(alignment, narration, mix, decoded_pcm, lag, effe
     })
     if not over_limit:
         return {**result, 'status': 'matched'}
-    rejection = {'check': 'peak_residual'}
+    rejection = {'check': 'peak_residual', 'window': worst_index}
     if result['worst_residual_to_limit_ppm'] <= 2_000_000:
         rows, rejection = verified_codec_exceptions(mix, aligned, gain, offsets, over_limit)
         if rows:
             return {**result, 'contract': AUDIO_CODEC_PRESERVATION_CONTRACT,
                     'status': 'matched', 'codec_exceptions': rows}
     result['codec_v2_rejection'] = rejection
+    # A sparse mismatch warrants a byte-for-byte comparison even when its local
+    # amplitude prevented the relative waveform check from identifying the codec.
     if (reference_proof is not None and mix_wav_sha256 and len(over_limit) <= 6
-        and len(over_limit) * 1000 <= len(offsets) and result['worst_residual_to_limit_ppm'] <= 1_500_000):
+        and len(over_limit) * 1000 <= len(offsets)):
         try:
             reference, reference_packets, rendered_packets = reference_proof()
         except (OSError, ValueError, subprocess.SubprocessError):
