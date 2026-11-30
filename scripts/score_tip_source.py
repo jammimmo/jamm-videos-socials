@@ -258,6 +258,9 @@ def _score_source(plan, wav, directory, recognize, recognize_window, *, startup=
     def measured(recognizer, stage, first_sample=None):
         return measured_recognizer(recognizer, stage, diagnostics, inspection=inspection, first_sample=first_sample)
 
+    # Reuse a phone decode only for the exact same bytes in this single source audit.
+    phone_decodes = {}
+
     def alignment_window(start, end=duration, *, stage='alignment_phone'):
         first = max(0, math.floor(start * SAMPLE_RATE))
         round_end = math.floor if stage == 'alignment_greeting' else math.ceil
@@ -266,7 +269,10 @@ def _score_source(plan, wav, directory, recognize, recognize_window, *, startup=
         with wave.open(str(path), 'wb') as target:
             target.setparams((1, 2, SAMPLE_RATE, 0, 'NONE', 'not compressed'))
             target.writeframes(raw[first * 2:last * 2])
-        return timed_words(measured(recognize_window, stage, first)(path), first / SAMPLE_RATE)
+        rows = measured(recognize_window, stage, first)(path)
+        if stage == 'alignment_phone':
+            phone_decodes[(first, last)] = rows
+        return timed_words(rows, first / SAMPLE_RATE)
 
     timed = []
     try:
@@ -306,13 +312,20 @@ def _score_source(plan, wav, directory, recognize, recognize_window, *, startup=
             inspection.aligned(segments)
         narration = pcm(raw)
 
-        def phone_verifier(start, end, *, full_prefix_samples=None):
+        def phone_verifier(start, end, **evidence):
             contact = next((s for s in segments if s['id'] == 'contact'), None)
+            partial = evidence.get('full_partial_rows') is not None
+            first = math.floor(start * SAMPLE_RATE) if partial else round(start * SAMPLE_RATE)
+            read_phone = measured(recognize_window, 'audit_phone', first)
+            if partial and phone_decodes:
+                # Never decode a third time after two different readings of this number.
+                last = math.ceil(end * SAMPLE_RATE)
+                read_phone = lambda _: phone_decodes.get((first, last), [])
             return verify_phone_with_context(raw, 0, directory, segments, start, end,
-                measured(recognize_window, 'audit_phone', round(start * SAMPLE_RATE)),
+                read_phone,
                 recognize_context=measured(recognize_window, 'audit_phone_context',
                                            round(contact['start'] * SAMPLE_RATE) if contact else None),
-                full_prefix_samples=full_prefix_samples)
+                **evidence)
 
         results = compare_french_segments(
             segments, recognized, 0,

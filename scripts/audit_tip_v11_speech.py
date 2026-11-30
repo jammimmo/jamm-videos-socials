@@ -16,7 +16,7 @@ import unicodedata
 import wave
 
 from align_tip_v11 import (
-    ASR_REPO, ASR_REVISION, NUMBER_WORDS, PHONE_WORDS, protected_speech, audible_windows, caption_lines, has_audible_narration, voiced_overlap,
+    ASR_REPO, ASR_REVISION, NUMBER_WORDS, PHONE_WORDS, phone_fragment_is_ordered, phone_rows_agree, protected_speech, audible_windows, caption_lines, has_audible_narration, voiced_overlap,
 )
 
 
@@ -596,7 +596,7 @@ def exact_adjacent_split(left, right, rows, original_split, expected_left, expec
     return matches[0] if len(matches) == 1 else None
 
 
-def anchored_phone_range(segments, expected_words, observed, index, contact_result, socials_result=None):
+def anchored_phone_range(segments, expected_words, observed, index, contact_result, socials_result=None, *, allow_partial=False):
     if (not 0 < index < len(segments) - 1
         or [part['id'] for part in segments[index - 1:index + 2]] != ['contact', 'phone', 'socials']
         or expected_words[index] != PHONE_WORDS):
@@ -642,8 +642,9 @@ def anchored_phone_range(segments, expected_words, observed, index, contact_resu
             anchor_length = 4
         elif segment_words('socials', anchor)[:2] != right_start:
             continue
+        phone_words = segment_words('phone', rows[:pivot])
         if (any(word[3] < MIN_WORD_PROBABILITY or word[1] >= word[2] for word in anchor)
-            or segment_words('phone', rows[:pivot]) != PHONE_WORDS):
+            or (phone_words != PHONE_WORDS and not (allow_partial and phone_fragment_is_ordered(phone_words)))):
             continue
         # No ASR word may be trimmed out or assigned twice in the retry.
         timed = [left[-1], *rows[:pivot + anchor_length]]
@@ -1054,19 +1055,25 @@ def compare_french_segments(segments, recognized_words, lag_samples, verify_phon
                     'global_raw_observed_sha256': sha256(' '.join(raw_actual).encode()),
                 }}
         elif not matched and identity == 'phone' and verify_phone:
+            fixed_phone = (phone_field_scoring and 0 < index < len(segments) - 1
+                           and sum(part['id'] == 'phone' for part in segments) == 1
+                           and tuple(expected_words[index - 1]) == FIXED_CONTACT_WORDS
+                           and tuple(expected_words[index + 1]) == FIXED_SOCIALS_WORDS)
             window = anchored_phone_range(segments, expected_words, observed, index, results[-1] if results else None,
-                                          point_reports.get(index + 1) or untimed_socials)
+                                          point_reports.get(index + 1) or untimed_socials, allow_partial=fixed_phone)
             focused_eligible = window is not None
             corroborating_rows = []
-            if (window and phone_field_scoring and sum(part['id'] == 'phone' for part in segments) == 1
-                and tuple(expected_words[index - 1]) == FIXED_CONTACT_WORDS
-                and tuple(expected_words[index + 1]) == FIXED_SOCIALS_WORDS):
+            if window and fixed_phone:
                 left, right = (edge + lag_samples / SAMPLE_RATE for edge in window)
                 corroborating_rows = [r for r in recognized_words if r[1] < right and r[2] > left]
             allow_prefix_edit = phone_field_rows(corroborating_rows)
             if allow_prefix_edit:
                 measurement = verify_phone(*window, full_prefix_samples=tuple(
                     round(t * SAMPLE_RATE) for t in corroborating_rows[0][1:3]))
+            elif window and fixed_phone and segment_words('phone', corroborating_rows) != PHONE_WORDS:
+                measurement = None
+                if phone_fragment_is_ordered(segment_words('phone', corroborating_rows)):
+                    measurement = verify_phone(*window, full_partial_rows=corroborating_rows)
             else:
                 measurement = verify_phone(*window) if window else None
             verified_words = measurement.get('observed_words') if measurement else None
@@ -1181,8 +1188,12 @@ def phone_field_rows(rows):
             and all(row[3] >= MIN_WORD_PROBABILITY for row in rows[1:]))
 
 
-def verify_phone_samples(decoded_pcm, lag_samples, directory, start, end, recognize, *, full_prefix_samples=None):
-    first, last = (round(point * SAMPLE_RATE) + lag_samples for point in (start, end))
+def verify_phone_samples(decoded_pcm, lag_samples, directory, start, end, recognize, *, full_prefix_samples=None, full_partial_rows=None):
+    if full_partial_rows is not None:
+        # Match the alignment decoder’s inclusive crop of these same source samples.
+        first, last = math.floor(start * SAMPLE_RATE) + lag_samples, math.ceil(end * SAMPLE_RATE) + lag_samples
+    else:
+        first, last = (round(point * SAMPLE_RATE) + lag_samples for point in (start, end))
     if not 0 <= first < last <= len(decoded_pcm) // 2:
         return None
     clip = decoded_pcm[first * 2:last * 2]
@@ -1202,6 +1213,14 @@ def verify_phone_samples(decoded_pcm, lag_samples, directory, start, end, recogn
             or any(voiced_overlap(sound, word[1], word[2]) < MIN_PHONE_WORD_AUDIBLE_SECONDS for word in observed)
             or any(left[2] > right[1] for left, right in zip(observed, observed[1:]))):
             return None
+        if full_partial_rows is not None:
+            # Incomplete initial ASR needs independent, time-corresponding agreement for
+            # each actually heard token as well as the entire exact sequence in the crop.
+            partial = [(r[0], r[1], r[2]) for r in full_partial_rows]
+            complete = [(r[0], first / SAMPLE_RATE + r[1], first / SAMPLE_RATE + r[2]) for r in observed]
+            if (any(not normalized_words('phone', r[0]) or r[1] >= r[2] for r in full_partial_rows)
+                or not phone_rows_agree(partial, complete)):
+                return None
         if any(word[3] < MIN_WORD_PROBABILITY for word in observed):
             if (full_prefix_samples is None or not 4 <= duration <= 8 or not phone_field_rows(raw_rows)
                 or raw_rows[0][3] >= MIN_WORD_PROBABILITY):
@@ -1326,9 +1345,11 @@ def verify_phone_context_samples(decoded_pcm, lag_samples, directory, segments, 
 
 
 def verify_phone_with_context(decoded_pcm, lag_samples, directory, segments, start, end, recognize,
-                              recognize_context=None, *, full_prefix_samples=None):
+                              recognize_context=None, *, full_prefix_samples=None, full_partial_rows=None):
     direct = verify_phone_samples(decoded_pcm, lag_samples, directory, start, end, recognize,
-                                  full_prefix_samples=full_prefix_samples)
+                                  full_prefix_samples=full_prefix_samples, full_partial_rows=full_partial_rows)
+    if full_partial_rows is not None:
+        return direct
     if direct:
         return direct
     return verify_phone_context_samples(decoded_pcm, lag_samples, directory, segments, start, end,
