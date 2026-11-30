@@ -77,6 +77,8 @@ jobs:
         timeout-minutes: 6
         if: github.event.client_payload.contract == 'jamm-tip-render-v2' || github.event.client_payload.contract == 'jamm-tip-render-v3-reviewed-narration'
         continue-on-error: ${{ github.event.client_payload.contract == 'jamm-tip-render-v2' && github.event.client_payload.evidence.mediaStorageMode != 'job_owned_v1' }}
+        env:
+          TIP_AUDIT_OPTIONAL: ${{ github.event.client_payload.contract == 'jamm-tip-render-v2' && github.event.client_payload.evidence.mediaStorageMode != 'job_owned_v1' }}
         run: |
           failure_code_file="${RUNNER_TEMP}/tip-v11-alignment-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           diagnostic_file="${RUNNER_TEMP}/tip-v11-audit-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.json"
@@ -85,7 +87,10 @@ jobs:
               render_audit_dependency_unavailable|render_audit_unavailable|render_audit_rejected) ;;
               *) return 2 ;;
             esac
-            printf '%s\n' "$1" > "${failure_code_file}"
+            # A legacy optional check may warn, followed by an unrelated delivery failure.
+            if [ "${TIP_AUDIT_OPTIONAL}" != 'true' ]; then
+              printf '%s\n' "$1" > "${failure_code_file}"
+            fi
             if diagnostic=$(node scripts/tip-render-failure-diagnostic.mjs "$@") && [ -n "${diagnostic}" ]; then
               printf 'Tip video diagnostic: %s\n' "${diagnostic}"
               (umask 077; printf '%s\n' "${diagnostic}" > "${diagnostic_file}") || true
@@ -175,7 +180,7 @@ jobs:
         continue-on-error: true
         env:
           TIP_FAILURE_CONTRACT: ${{ github.event.client_payload.contract }}
-          TIP_AUDIT_OUTCOME: ${{ steps.tip_v11_audit.outcome }}
+          TIP_AUDIT_CONCLUSION: ${{ steps.tip_v11_audit.conclusion }}
         run: |
           if [ -f "${RUNNER_TEMP}/tip-delivery-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" ]; then
             echo 'Tip delivery remains subject to existing attempt recovery.'
@@ -188,7 +193,7 @@ jobs:
             code=""
             if [ -f "${code_file}" ]; then
               IFS= read -r code < "${code_file}" || code=""
-            elif [ "${TIP_AUDIT_OUTCOME}" = 'failure' ]; then
+            elif [ "${TIP_AUDIT_CONCLUSION}" = 'failure' ]; then
               # A hard audit timeout may end the step before it can write its code.
               code='render_audit_unavailable'
               if diagnostic=$(node scripts/tip-render-failure-diagnostic.mjs "${code}") && [ -n "${diagnostic}" ]; then
