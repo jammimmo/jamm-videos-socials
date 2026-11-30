@@ -192,7 +192,17 @@ def text_check(frame, label, language):
     # Orange and white contact text share a strong red channel against the blue
     # background. Keep the original frame, bounding box and exact-text checks.
     alternate = read_pixels(pixels[::3] if label == 'phone' else luminance(), 'P5')
-    return alternate if alternate[0] else primary
+    if alternate[0]:
+        return alternate
+    if label == 'whatsapp':
+        # The footer has white text on navy. Anti-aliasing can make the French
+        # tokenizer join the divider to a word. Binarize the very same crop,
+        # preserving exact spelling, confidence and the original pixel bounds.
+        ink = bytes(0 if value >= 105 else 255 for value in luminance())
+        contrasted = read_pixels(ink, 'P5')
+        if contrasted[0]:
+            return contrasted
+    return primary
 
 
 def measure_brand_samples(video, plan, logo_path, language):

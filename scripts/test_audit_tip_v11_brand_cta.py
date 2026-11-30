@@ -83,14 +83,27 @@ class BrandCtaEvidenceTest(unittest.TestCase):
             with self.subTest(label=label), patch('audit_tip_v11_brand_cta.crop', return_value=rgb) as crop, \
                     patch('audit_tip_v11_brand_cta.run') as ocr:
                 for alternate, confidence, expected in ((accurate, 82, True), (incorrect, 96, False), (accurate, 59, False)):
-                    ocr.side_effect = [lines(incorrect, 92), lines(alternate, confidence)]
+                    ocr.side_effect = [lines(incorrect, 92), lines(alternate, confidence), lines(alternate, confidence)]
+                    ocr.reset_mock()
                     self.assertEqual(text_check(None, label, 'fra')[0], expected)
-                    data = ocr.call_args.kwargs['data']
+                    data = ocr.call_args_list[1].kwargs['data']
                     sample = 245 if label == 'phone' else (77 * 245 + 150 * 158 + 29 * 39) >> 8
                     self.assertEqual(data, f'P5\n{right-left} {bottom-top}\n255\n'.encode() + bytes([sample]) * count)
                 self.assertEqual(crop.call_count, 3)
                 ocr.side_effect = [lines(accurate, 95)]
                 self.assertTrue(text_check(None, label, 'fra')[0])
+
+    def test_whatsapp_contrast_keeps_coordinates_and_refuses_a_missing_word(self):
+        left, top, right, bottom = OCR_TARGETS['whatsapp'][0]
+        count = (right - left) * (bottom - top)
+        rgb = bytes((255, 255, 255, 12, 29, 50)) * (count // 2)
+        def line(text):
+            return tsv([(5, 7, 200, 22, 83, text)])
+        for text, expected in [('WhatsApp appels messages', True), ('WhatsApp appels', False)]:
+            with patch('audit_tip_v11_brand_cta.crop', return_value=rgb), patch('audit_tip_v11_brand_cta.run') as ocr:
+                ocr.side_effect = [line('W hats'), line('WhatsApp appels'), line(text)]
+                self.assertEqual(text_check(None, 'whatsapp', 'fra')[0], expected)
+                self.assertTrue(ocr.call_args.kwargs['data'].endswith(bytes((0, 255)) * (count // 2)))
 
     def test_color_pattern_reveals_a_partially_covered_logo(self):
         pixels = bytearray(WIDTH * HEIGHT * 3)
