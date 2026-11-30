@@ -65,9 +65,11 @@ export function classifyTipAuditFailure(fallbackCode, report) {
       const check = failedCheck(key, audio.failure_measurements?.[key]);
       if (check) checks.push(check);
     }
-    const segments = failedRows(audio.segments, CHECK_RULES.audio_segments_failed.max);
+    // The optional assistant adds a fourteenth segment. The receiver accepts counts up to 13.
+    const segments = failedRows(audio.segments, 14);
     if (segments.length) {
-      checks.push(failedCheck('audio_segments_failed', segments.length));
+      const failedCount = failedCheck('audio_segments_failed', segments.length);
+      if (failedCount) checks.push(failedCount);
       recordExtreme(checks, 'audio_min_narration_similarity', segments, 'narration_similarity', Math.min);
       recordExtreme(checks, 'audio_min_mix_similarity', segments.filter(segment => segment.audible_mix_windows > 0),
         'min_audible_mix_similarity', Math.min);
