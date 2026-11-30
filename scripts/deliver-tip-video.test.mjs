@@ -183,6 +183,24 @@ test('terminal V11 audit diagnostic projects the failed metrics and strips priva
     'render_audit_rejected');
 });
 
+test('the optional assistant keeps waveform evidence within the receiver count limit', () => {
+  const rows = Array.from({ length: 14 }, () => ({ passed: true }));
+  rows[13] = { passed: false, narration_similarity: 0.90 };
+  function diagnose(segments) {
+    return classifyTipAuditFailure('render_audit_rejected', {
+      ...auditReport, audio_waveform: { passed: false, segments }, sampled_frame_ocr: { passed: true },
+    });
+  }
+  const single = diagnose(rows);
+  assert.deepEqual(single.checks.map(check => [check.key, check.actual]), [
+    ['audio_segments_failed', 1], ['audio_min_narration_similarity', 0.90],
+  ]);
+  const all = diagnose(rows.map(() => rows[13]));
+  assert.deepEqual(JSON.parse(serializeTipAuditFailure(all)).checks.map(check => [check.key, check.actual]), [
+    ['audio_min_narration_similarity', 0.90],
+  ]);
+});
+
 test('terminal failure attaches only a verified and compatible diagnostic', async () => {
   const diagnostic = classifyTipAuditFailure('render_audit_rejected', auditReport);
   const headers = [];
