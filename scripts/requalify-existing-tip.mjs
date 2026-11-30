@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { TIP_DELIVERY_ORIGIN } from './tip-v11-reviewed-narration.mjs';
-import { requestTipRequalificationOidc } from './tip-v11-workflow-oidc.mjs';
+import { requestTipRequalificationOidc } from './requalification-workflow-oidc.mjs';
 
 const UUID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const HASH = /^[a-f0-9]{64}$/;

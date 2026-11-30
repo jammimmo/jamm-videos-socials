@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { requalify, verifiedContext } from './requalify-existing-tip.mjs';
-import { requestTipRequalificationOidc } from './tip-v11-workflow-oidc.mjs';
+import { requestTipRequalificationOidc } from './requalification-workflow-oidc.mjs';
 import { recoverEffects } from './recover-tip-effects.mjs';
 import { tipV11Effects } from './tip-v11-effects.mjs';
 
