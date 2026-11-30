@@ -69,6 +69,15 @@ export async function requestTipSourceCapsuleReadOidc(jobId, attempt, wavSha256,
   return requestGithubOidc(`urn:jammimmo:tip-v11:source-failure-capsule-read:${binding}`, env, fetchToken);
 }
 
+export function requestTipRequalificationOidc(jobId, part, digest, env, fetchToken = fetch) {
+  if (typeof jobId !== 'string' || !UUID.test(jobId)) throw Error('Invalid requalification job');
+  if (part === 'proof' && typeof digest === 'string' && SHA256.test(digest))
+    return requestGithubOidc(`urn:jammimmo:tip-v11:requalification-proof:${digest}`, env, fetchToken);
+  if (['context','media','report','narration'].includes(part) && digest === null)
+    return requestGithubOidc(`urn:jammimmo:tip-v11:requalification-input:${jobId}:${part}`, env, fetchToken);
+  throw Error('Invalid requalification audience');
+}
+
 async function requestGithubOidc(audience, env, fetchToken) {
   const url = new URL(env.ACTIONS_ID_TOKEN_REQUEST_URL);
   const bearer = env.ACTIONS_ID_TOKEN_REQUEST_TOKEN;

@@ -1,0 +1,38 @@
+name: Recheck an existing Jamm Immo advice master
+on:
+  repository_dispatch:
+    types: [requalify_existing_social_tip]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: requalify-advice-${{ github.event.client_payload.jobId || github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  requalify:
+    if: github.repository == 'jammimmo/jamm-videos-socials' && github.ref == 'refs/heads/main' && github.actor_id == '283219208'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.20.0'
+          cache: npm
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.11.14'
+      - name: Install the original decoder and OCR tools
+        run: |
+          npm ci --ignore-scripts
+          python -I scripts/install_tip_ffmpeg.py
+          python -I scripts/install_tip_ffmpeg.py --audit-tools
+      - name: Verify the retained video, narration and contact frames
+        run: node scripts/requalify-existing-tip.mjs

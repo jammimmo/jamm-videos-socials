@@ -195,11 +195,10 @@ def text_check(frame, label, language):
     return alternate if alternate[0] else primary
 
 
-def measure_final_brand_cta(video, alignment, logo_path, language):
+def measure_brand_samples(video, plan, logo_path, language):
     base = {'contract': CONTRACT, 'source': 'decoded_mp4_frames', 'mask': MASK, 'mask_bounds': MASK_BOUNDS,
             'logo_asset_sha256': LOGO_SHA256, 'language': language, 'status': 'inconclusive', 'checks': []}
     try:
-        plan = sample_plan(alignment)
         if not plan:
             return {**base, 'reason': 'unsupported_assistant_outro'}
         frames = decode_frames(video, [frame for _, frame in plan])
@@ -216,3 +215,11 @@ def measure_final_brand_cta(video, alignment, logo_path, language):
                 'status': 'matched' if all(row['status'] == 'matched' for row in results) else 'inconclusive'}
     except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError):
         return {**base, 'reason': 'visibility_measurement_unavailable'}
+
+
+def measure_final_brand_cta(video, alignment, logo_path, language):
+    try:
+        plan = sample_plan(alignment)
+    except (ValueError, TypeError, KeyError):
+        return {**measure_brand_samples(video, None, logo_path, language), 'reason': 'visibility_measurement_unavailable'}
+    return measure_brand_samples(video, plan, logo_path, language)
