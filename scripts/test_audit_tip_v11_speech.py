@@ -932,6 +932,18 @@ class V11FinalSpeechTest(unittest.TestCase):
             with self.subTest(preservation=evidence):
                 self.assertEqual(audit_field(preservation=evidence)['status'], 'inconclusive')
                 self.assertEqual(audit_field(local_rows=strong, preservation=evidence)['segments'][1]['status'], 'matched')
+        # Eleven initial words in their correct groups, then all sixteen on
+        # one unprompted read of the preserved final audio at its AAC offset.
+        exact = [(text, left, right, .95) for text, left, right, _ in full]
+        partial = [exact[0], *exact[2:]]
+        complete = audit_field(global_rows=partial, local_rows=exact)
+        self.assertEqual(complete['segments'][1]['observed_words'], PHONE_WORDS)
+        self.assertEqual(complete['segments'][1]['measurement']['pcm_sha256'], sha256(pcm[first * 2:last * 2]))
+        self.assertEqual(audit_field(global_rows=partial, local_rows=exact, preservation=None)['status'], 'inconclusive')
+        self.assertEqual(audit_field(global_rows=partial, local_rows=exact[:-1])['status'], 'inconclusive')
+        wrong = [*partial[:-1], ('48', *partial[-1][1:])]
+        self.assertEqual(audit_field(global_rows=wrong, local_rows=exact)['status'], 'inconclusive')
+
         other_cta = [*scenes[:2], {**scenes[2], 'text': scenes[2]['text'] + ' demain'}]
         self.assertEqual(audit_field(parts=other_cta)['segments'][1]['status'], 'inconclusive')
 

@@ -308,6 +308,49 @@ class V11AlignmentTest(unittest.TestCase):
                     align_with_phone_retry(SEGMENTS, words, 70, sound, Mock(), focused)
                 focused.assert_not_called()
 
+    def test_partial_phone_11_of_16_is_measured_in_the_same_anchored_audio(self):
+        full, phone, index, sound = phone_gap()
+        complete = [{**row, 'probability': .96} for row in phone]
+        partial = [row for i, row in enumerate(complete) if i not in (2, 3, 7, 9, 14)]
+        self.assertEqual(len(partial), 11)
+        read = Mock(return_value=complete)
+        observed = [*full[:index], *partial, *full[index:]]
+        result = align_with_phone_retry(SEGMENTS, observed, 70, sound, Mock(), read)
+        self.assertEqual(result['phoneEvidenceMethod'], PHONE_WINDOW_EVIDENCE)
+        self.assertEqual(result['phoneGroups'], align(SEGMENTS, [*full[:index], *complete, *full[index:]], 70, sound)['phoneGroups'])
+        read.assert_called_once_with(full[index - 1]['end'], full[index]['start'])
+
+        wrong = [{**partial[0], 'word': 'sept'}, *partial[1:]]
+        swapped = [{**row, 'word': partial[1 - i]['word']} if i < 2 else row for i, row in enumerate(partial)]
+        other = [{**partial[0], 'word': '+221 78 112 44 22'}, *partial[1:]]
+        for bad in (wrong, swapped, other):
+            with self.subTest(bad=bad[0]['word']):
+                read = Mock(return_value=complete)
+                with self.assertRaises(PhoneEvidenceError):
+                    align_with_phone_retry(SEGMENTS, [*full[:index], *bad, *full[index:]], 70, sound, Mock(), read)
+                read.assert_not_called()
+
+        read = Mock(return_value=complete)
+        silence = [r for r in sound if r[1] <= full[index - 1]['end'] or r[0] >= full[index]['start']]
+        with self.assertRaises(AlignmentFailure):
+            align_with_phone_retry(SEGMENTS, observed, 70, silence, Mock(), read)
+        read.assert_not_called()
+
+        # A repeated number word cannot move from one spoken group into another.
+        misplaced = {**complete[10], 'word': complete[-1]['word']}
+        conflicts = [
+            ([*full[:index], misplaced, *full[index:]], complete),
+            (observed, [{**complete[0], 'probability': .3}, *complete[1:]]),
+            (observed, [{**complete[0], 'word': 'sept'}, *complete[1:]]),
+            (observed, complete[:-1]),
+        ]
+        for rows, second in conflicts:
+            with self.subTest(first=second[0], length=len(second)):
+                read = Mock(return_value=second)
+                with self.assertRaises(PhoneEvidenceError):
+                    align_with_phone_retry(SEGMENTS, rows, 70, sound, Mock(), read)
+                read.assert_called_once()
+
     def test_phone_window_requires_exact_complete_words_and_bounded_valid_timings(self):
         full, phone, index, sound = phone_gap()
         for result in (phone[:-1], [*phone[:3], {**phone[3], 'word': 'sept'}, *phone[4:]],

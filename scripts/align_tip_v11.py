@@ -180,7 +180,26 @@ def quiet_scene_cut(sound, left_end, right_anchor):
     return cut if max(start, left_end) <= cut else None
 
 
-def empty_phone_gap(segments, groups, index, offset, mapping, source_indices, words):
+def phone_fragment_is_ordered(words):
+    # A complete or contradictory number is never an omission-only reading.
+    if not 0 < len(words) < len(PHONE_WORDS) or not any(w not in ('plus', 'et') for w in words):
+        return False
+    expected = iter(PHONE_WORDS)
+    return all(any(w == token for w in expected) for token in words)
+
+
+def phone_rows_agree(first, complete):
+    """Every shard of the first reading must occur in order at the same time in the second."""
+    def observations(rows):
+        return [(w, start, end) for text, start, end in rows for w in tokens(text)]
+    observed = observations(first)
+    measured = iter(observations(complete))
+    return phone_fragment_is_ordered([w for w, _, _ in observed]) and all(
+        any(w == actual and max(a, left) < min(b, right) for actual, left, right in measured)
+        for w, a, b in observed)
+
+
+def bounded_phone_gap(segments, groups, index, offset, mapping, source_indices, words):
     if (index == 0 or index + 1 == len(segments) or groups[index] != PHONE_WORDS
         or segments[index - 1]['id'] != 'contact' or segments[index + 1]['id'] != 'socials'
         or len(groups[index - 1]) < 3 or len(groups[index + 1]) < 2):
@@ -188,15 +207,19 @@ def empty_phone_gap(segments, groups, index, offset, mapping, source_indices, wo
     right_offset = offset + len(PHONE_WORDS)
     left = [mapping.get(i) for i in range(offset - 3, offset)]
     right = [mapping.get(i) for i in range(right_offset, right_offset + 2)]
-    if any(value is None for value in left + right) or left + right != list(range(left[0], left[0] + 5)):
+    if (any(value is None for value in left + right) or left != list(range(left[0], left[0] + 3))
+        or right != list(range(right[0], right[0] + 2)) or right[0] <= left[-1]):
         return None
     before, after = source_indices[left[-1]], source_indices[right[0]]
-    if before + 1 != after:
-        return None
     start, end = words[before]['end'], words[after]['start']
     if not 0 < end - start <= 8:
         return None
-    return after, start, end, groups[index - 1][-3:], groups[index + 1][:2]
+    partial = words[before + 1:after]
+    if partial:
+        if (end - start < 4 or any(not tokens(row['word']) or not start <= row['start'] < row['end'] <= end for row in partial)
+            or not phone_fragment_is_ordered([w for row in partial for w in tokens(row['word'])])):
+            return None
+    return before + 1, after, start, end, groups[index - 1][-3:], groups[index + 1][:2]
 
 
 def bounded_domain_boundary(segments, index, groups, offset, mapping, actual, stamps):
@@ -310,7 +333,7 @@ def align(segments, words, duration, audible=None, *, defer_domain=False, signat
             first = next((i for i in range(start, end) if actual[i:i + len(required)] == required), None)
             if first is None:
                 if identifier == 'phone':
-                    raise PhoneEvidenceError(empty_phone_gap(segments, groups, index, offset, mapping, source_indices, words),
+                    raise PhoneEvidenceError(bounded_phone_gap(segments, groups, index, offset, mapping, source_indices, words),
                                              segment_index=index, matched_words=len(matched), expected_words=len(group))
                 if not defer_domain or not bounded_domain_boundary(
                         segments, index, groups, offset, mapping, actual, stamps):
@@ -805,13 +828,14 @@ def _align_with_phone_retry(segments, words, duration, sound, recognize_tail, re
     except PhoneEvidenceError as error:
         if error.gap is None:
             raise
-        index, start, end, contact, socials = error.gap
+        first_row, after_row, start, end, contact, socials = error.gap
         if not sound or voiced_overlap(sound, start, end) < .9:
             error.code = 'phone_gap_quiet'
             raise
         # End at the proven next sentence, so the decoder does not have to
         # interpret a cut-off word from that sentence as part of the number.
-        clip_start, clip_end = max(0, start - .44), end
+        initial_rows = words[first_row:after_row]
+        clip_start, clip_end = start if initial_rows else max(0, start - .44), end
         focused = timed_phone_window(recognize_phone(clip_start, clip_end), clip_start, clip_end, contact, socials)
         tolerance = PHONE_BOUNDARY_TOLERANCE_SECONDS
         if not focused:
@@ -826,7 +850,15 @@ def _align_with_phone_retry(segments, words, duration, sound, recognize_tail, re
         if any(voiced_overlap(sound, word['start'], word['end']) <= 0 for word in focused):
             error.code = 'phone_window_unvoiced'
             raise
-        merged = [*words[:index], *focused, *words[index:]]
+        if initial_rows:
+            def timed(rows):
+                return [(r['word'], r['start'], r['end']) for r in rows]
+            if (any(not isinstance(r.get('probability'), (int, float)) or
+                    not MIN_ALIGNMENT_ANCHOR_PROBABILITY <= r['probability'] <= 1 for r in focused)
+                or not phone_rows_agree(timed(initial_rows), timed(focused))):
+                error.code = 'phone_window_unconfirmed'
+                raise
+        merged = [*words[:first_row], *focused, *words[after_row:]]
         alignment = align_scenes(merged)
         alignment['phoneEvidenceMethod'] = PHONE_WINDOW_EVIDENCE
         return alignment

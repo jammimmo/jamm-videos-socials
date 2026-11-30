@@ -44,6 +44,46 @@ class SourceScoringTest(unittest.TestCase):
             return score_source(self.plan, wav, directory, recognizer or recognize, window or Mock(return_value=[]),
                                 inspection_nonce=inspection_nonce)
 
+    def test_partial_phone_reaches_normal_source_qualification_only_with_an_exact_audio_measurement(self):
+        from audit_tip_v11_speech import FIXED_CONTACT_WORDS, FIXED_SOCIALS_WORDS, PHONE_WORDS
+        canonical = {'contact': FIXED_CONTACT_WORDS, 'socials': FIXED_SOCIALS_WORDS}
+        self.plan = {**self.plan, 'segments': [
+            {**scene, 'text': ' '.join(canonical[scene['id']])} if scene['id'] in canonical else scene
+            for scene in self.plan['segments']
+        ]}
+        rows = [(row['word'], row['start'], row['end'], .96) for row in speech(self.plan['segments'])]
+        first = next(i for i, row in enumerate(rows) if row[0] == 'plus')
+        after = first + len(PHONE_WORDS)
+        number = rows[first:after]
+        partial = [row for i, row in enumerate(number) if i not in (2, 3, 7, 9, 14)]
+        first_sample = math.floor(rows[first - 1][2] * SAMPLE_RATE)
+        last_sample = math.ceil(rows[after][1] * SAMPLE_RATE)
+        expected_pcm = self.data[first_sample * 2:last_sample * 2]
+        source = rows[:first] + partial + rows[after:]
+
+        def measure(path):
+            with wave.open(str(path), 'rb') as clip:
+                self.assertEqual(clip.readframes(clip.getnframes()), expected_pcm)
+            origin = first_sample / SAMPLE_RATE
+            return [(word, start - origin, end - origin, prob) for word, start, end, prob in number]
+
+        read = Mock(side_effect=measure)
+        result = self.run_source(source, window=read)
+        read.assert_called_once()
+        self.assertEqual(result['status'], 'matched', result.get('reason'))
+        phone = next(row for row in result['segments'] if row['segment'] == 'phone')
+        self.assertEqual(phone['observed_words'], PHONE_WORDS)
+        self.assertEqual(phone['measurement']['method'], 'phone_exact_neighbor_window')
+        self.assertEqual(phone['measurement']['pcm_sha256'], sha256(expected_pcm))
+        self.assertEqual([call['stage'] for call in result['recognizer_diagnostics']], ['full_audio', 'alignment_phone'])
+
+        fresh = Mock(return_value=[])
+        changed = [*source[:first], ('sept', *source[first][1:]), *source[first + 1:]]
+        held = self.run_source(changed, window=fresh)
+        self.assertEqual(held['status'], 'inconclusive')
+        self.assertNotIn('phone_remeasurement_eligible', held)
+        fresh.assert_not_called()
+
     def test_rechecks_one_audible_gap_on_the_same_wav_without_overwriting_any_full_pass_words(self):
         rows = [(row['word'], row['start'], row['end'], .95) for row in speech(self.plan['segments'])]
         missing = [row for row in rows if 9 <= row[1] < 37]
