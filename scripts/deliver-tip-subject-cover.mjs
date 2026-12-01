@@ -23,6 +23,7 @@ export async function deliverTipSubjectCover({ cover, receiptBytes, approvedCove
       return 'rejected';
     }
   }
+  target.url.pathname = '/api/tour/callback';
   target.url.searchParams.set('action', 'tip-v11-cover');
   const headers = {
     Authorization: `Bearer ${target.token}`, 'Content-Type': receipt.mime, 'Content-Length': String(body.length),

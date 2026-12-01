@@ -139,6 +139,7 @@ test('offline subject cover repeatability, metadata-independent RGB identity and
         },
         request: async (url, options) => {
           posts.push([url.href, options.headers, options.body]);
+          assert.equal(url.pathname, '/api/tour/callback');
           assert.equal(options.redirect, 'manual');
           if (posts.length === 1) throw new Error('lost reply');
           return Response.json(acknowledgment);
@@ -150,7 +151,7 @@ test('offline subject cover repeatability, metadata-independent RGB identity and
       assert.deepEqual(delays, [250]);
       assert.equal(posts.length, 2);
       assert.deepEqual(posts[0], posts[1]);
-      assert.equal(posts[0][0], `${env.TIP_UPLOAD_URL}&action=tip-v11-cover`);
+      assert.equal(posts[0][0], `${TIP_DELIVERY_ORIGIN}/api/tour/callback?attempt=${attempt}&action=tip-v11-cover`);
       assert.equal(posts[0][1]['X-Tip-Cover-Receipt'], first.receiptBytes.toString());
       assert.equal(posts[0][1]['X-Tip-Workflow-OIDC'], 'fake.signed.token');
       assert.deepEqual(posts[0][2], first.cover);
