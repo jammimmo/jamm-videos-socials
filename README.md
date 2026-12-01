@@ -88,3 +88,21 @@ Le master V11 est vertical, en 1080 × 1920 à 30 images par seconde. Une seule 
 La variable GitHub Actions `TIPS_V11_ASSISTANT_PUBLIC=true` ajoute la démo générale de l’Assistant Jamm. L’activer après vérification de sa présence sur la vitrine. Les trois exemples montrent une estimation, la recherche d’une annonce et la prise de contact avec un conseiller.
 
 La CI de PR exécute les tests de contrat et d’alignement sans Gemini. Pour une recette locale avec une piste déjà disponible, la fonction `renderTipV11` accepte `localNarration` et passe la piste par le même alignement et le même export.
+
+### Couverture éditoriale hors ligne
+
+Le même script produit une couverture verticale de 1080 × 1920 à partir du master V11 scellé et de la photo du sujet choisie en amont. Il lui faut un Chromium local et le SHA-256 attendu de son exécutable. La photo doit être un JPEG ou un PNG fixe et opaque.
+
+```bash
+TIP_COVER_BROWSER_SHA256="$browser_sha" node scripts/render-tip-subject-cover.mjs \
+  cover-input.json subject.jpg render-dir new-cover-dir "$browser_path"
+```
+
+`cover-input.json` porte le contrat `tip-v11-subject-cover-input-v1`, les IDs `job_id` et `post_id`, le `title` final et les SHA-256 `source_script_sha256`, `master_sha256`, `render_manifest_sha256` et `source_visual_sha256`. Le contrat accepte aussi le SHA-256 déjà approuvé `source_visual_pixels_sha256`. Le dossier de rendu contient `tip-<job_id>.mp4` et `tip-<job_id>.manifest.json`. Le titre exact doit correspondre au manifeste du master.
+
+Le script crée `cover.png` et `cover.json`. Conserver les octets de `cover.json` tels quels pour toute vérification de son empreinte. L’empreinte normalisée du visuel s’applique avant recadrage et ajout du titre. Elle couvre la largeur et la hauteur orientées, codées chacune en entier non signé de 32 bits big-endian, puis les pixels RGB8 sRGB opaques sur toute l’image, rangée par rangée. L’approbation du sujet et la livraison appartiennent au système appelant.
+
+```bash
+TIP_COVER_TEST_BROWSER="$browser_path" TIP_COVER_BROWSER_SHA256="$browser_sha" \
+  node --test scripts/render-tip-subject-cover.test.mjs
+```
