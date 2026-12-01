@@ -21,7 +21,7 @@ const receiptDigests = ['title_sha256', 'source_script_sha256', 'master_sha256',
 
 function validTitle(title) {
   return typeof title === 'string' && title === title.trim() && title.length <= 40 && /\p{Script=Latin}/u.test(title)
-    && /^[\p{Script=Latin}\p{M}0-9 .,!?:;’'«»()&–—-]+$/u.test(title);
+    && /^[\p{Script=Latin}\p{M}0-9\u00B2 .,!?:;’'«»()&–—-]+$/u.test(title);
 }
 
 export function validateTipSubjectCoverInput(value) {

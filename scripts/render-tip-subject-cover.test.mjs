@@ -17,6 +17,7 @@ import { TIP_DELIVERY_ORIGIN } from './tip-v11-reviewed-narration.mjs';
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const w = 512, h = 400, job = '11111111-1111-4111-8111-111111111111';
 const post = '22222222-2222-4222-8222-222222222222';
+const areaTitle = '24 m² de séjour, terrasse comprise ?';
 const raw = Buffer.alloc(w * h * 3);
 for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
   const i = (y * w + x) * 3;
@@ -71,6 +72,14 @@ test('the subject cover input requires an exact visual, title and master', () =>
   assert.throws(() => validateTipSubjectCoverInput({ ...spec, image_url: 'file:///other.png' }), /Invalid exact/);
 });
 
+test('the square-metre superscript is accepted without widening the symbol whitelist', () => {
+  const { spec } = fixture(areaTitle);
+  assert.equal(validateTipSubjectCoverInput(spec).title, areaTitle);
+  for (const symbol of ['³', '¹', '⅔', '₃']) {
+    assert.throws(() => validateTipSubjectCoverInput({ ...spec, title: areaTitle.replace('²', symbol) }), /Invalid exact/);
+  }
+});
+
 test('mismatched title, script, master, visual and sealed manifest all fail closed', () => {
   const { spec, manifest, master, visual } = fixture();
   assert.deepEqual(verifyTipSubjectCoverSource(spec, manifest, master, visual), {
@@ -101,7 +110,7 @@ test('offline subject cover repeatability, metadata-independent RGB identity and
   try {
     const files = { inputFile: join(shared, 'input.json'), visualFile: join(shared, 'input.png'),
       renderDirectory: shared, browserExecutable, browserSha256 };
-    const local = fixture();
+    const local = fixture(areaTitle);
     await Promise.all([writeFile(join(shared, `tip-${job}.mp4`), local.master),
       writeFile(join(shared, `tip-${job}.manifest.json`), local.manifest), writeFile(files.visualFile, local.visual)]);
     const dimensions = Buffer.alloc(8);
@@ -116,6 +125,7 @@ test('offline subject cover repeatability, metadata-independent RGB identity and
     assert.deepEqual(readTipSubjectVisual(first.cover), { width: 1080, height: 1920, mime: 'image/png' });
     assert.equal(first.receipt.cover_sha256, hash(first.cover));
     assert.equal(first.receipt.cover_bytes, first.cover.length);
+    assert.equal(first.receipt.title_sha256, hash(areaTitle));
     assert.equal(first.receipt.source_visual_pixels_sha256, pixelsSha);
     assert.equal(first.receiptBytes.toString(), JSON.stringify(first.receipt));
 
