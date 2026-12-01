@@ -108,6 +108,17 @@ Le point d’entrée commun de livraison exécute cette étape après confirmati
 
 Le runner lit l’image dans `TIP_COVER_ASSET_DIRECTORY`, sous un nom égal à son SHA-256 sans extension. Ce dossier canonique doit être provisionné avec des illustrations déjà approuvées. Il faut également renseigner `TIP_COVER_BROWSER_EXECUTABLE` et `TIP_COVER_BROWSER_SHA256`. L’étape est inactive pour les anciens dispatches et donne un résultat distinct du rapport lorsque l’image, le runner ou l’attestation sont indisponibles. Un nouvel essai d’envoi conserve le même reçu, les mêmes octets et le même essai d’origine. Le mini-PC utilise une empreinte finale préapprouvée quand il ne dispose pas de l’identité GitHub du rendu.
 
+Pour contrôler ou préparer une illustration déjà revue, utiliser le Chromium local épinglé du runner. Le mode `--inspect` imprime le reçu sans ajouter de fichier au dossier d’illustrations.
+
+```bash
+TIP_COVER_BROWSER_SHA256="$browser_sha" node scripts/provision-tip-subject-visual.mjs \
+  reviewed-image.jpg --inspect "$browser_path" > visual-receipt.json
+TIP_COVER_BROWSER_SHA256="$browser_sha" node scripts/provision-tip-subject-visual.mjs \
+  reviewed-image.jpg "$approved_asset_directory" "$browser_path" > staged-receipt.json
+```
+
+Le dossier de destination doit déjà exister. L’outil publie les octets d’origine dans le fichier privé `<sourceVisualSha256>` et relit leur contenu. Le reçu `tip-v11-subject-visual-v1` contient les deux SHA-256, le nombre d’octets, le type MIME et les dimensions orientées. Un rejeu du même fichier confirme les octets présents. Un lien symbolique ou un contenu différent à cet emplacement fait échouer l’étape. Les deux runners doivent relire ces mêmes empreintes avec leur navigateur épinglé après la remise autorisée du fichier.
+
 ```bash
 TIP_COVER_TEST_BROWSER="$browser_path" TIP_COVER_BROWSER_SHA256="$browser_sha" \
   node --test scripts/render-tip-subject-cover.test.mjs

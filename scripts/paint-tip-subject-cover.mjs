@@ -1,9 +1,9 @@
 // Serialized into an empty, offline Chromium page. All assets arrive as bytes.
-export async function paintTipSubjectCover({ visual, logo, font, title }) {
+export async function paintTipSubjectCover({ visual, logo, font, title, inspectVisualOnly = false }) {
   const decode = (base64, type) => createImageBitmap(new Blob([Uint8Array.from(atob(base64), c => c.charCodeAt(0))], { type }), {
     imageOrientation: 'from-image', colorSpaceConversion: 'default', premultiplyAlpha: 'none',
   });
-  const [photo, brand] = await Promise.all([decode(visual.bytes, visual.mime), decode(logo, 'image/png')]);
+  const photo = await decode(visual.bytes, visual.mime);
   if (!((photo.width === visual.width && photo.height === visual.height)
     || (photo.width === visual.height && photo.height === visual.width))) throw new Error('Invalid oriented visual dimensions');
 
@@ -32,7 +32,13 @@ export async function paintTipSubjectCover({ visual, logo, font, title }) {
   const pixelIdentity = await crypto.subtle.digest('SHA-256', normal);
   const pixelsSha256 = Array.from(new Uint8Array(pixelIdentity), n => n.toString(16).padStart(2, '0')).join('');
   pixelCanvas.width = pixelCanvas.height = 1;
+  if (inspectVisualOnly) {
+    const identity = { pixelsSha256, width: photo.width, height: photo.height };
+    photo.close();
+    return identity;
+  }
 
+  const brand = await decode(logo, 'image/png');
   const face = await new FontFace('JammCover', `url(data:font/woff2;base64,${font})`, { weight: '800' }).load();
   document.fonts.add(face);
   const width = 1080, height = 1920, left = 122, maxText = 836;

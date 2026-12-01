@@ -9,6 +9,7 @@ import { TIP_SUBJECT_COVER_INPUT } from './tip-v11-subject-cover-input.mjs';
 
 const coverContract = 'tip-v11-subject-cover-v1';
 const maxCoverBytes = 6 * 1024 * 1024;
+export const MAX_TIP_SUBJECT_VISUAL_BYTES = 8 * 1024 * 1024;
 const sha = /^[a-f0-9]{64}$/u;
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u;
 const pngMagic = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
@@ -186,6 +187,18 @@ async function paintInChromium(browserExecutable, assets) {
   }
 }
 
+export async function inspectTipSubjectVisual({ visualBytes, browserExecutable, browserSha256 }) {
+  if (!Buffer.isBuffer(visualBytes) || visualBytes.length > MAX_TIP_SUBJECT_VISUAL_BYTES) throw new Error('Invalid visual file size');
+  const visual = readTipSubjectVisual(visualBytes);
+  const browserPath = await verifiedBrowser(browserExecutable, browserSha256);
+  const { pixelsSha256, width, height } = await paintInChromium(browserPath, {
+    visual: { ...visual, bytes: visualBytes.toString('base64') }, inspectVisualOnly: true,
+  });
+  if (typeof pixelsSha256 !== 'string' || !sha.test(pixelsSha256)) throw new Error('Subject visual pixel identity unavailable');
+  return { contract: 'tip-v11-subject-visual-v1', sourceVisualSha256: hash(visualBytes),
+    sourceVisualPixelsSha256: pixelsSha256, bytes: visualBytes.length, mime: visual.mime, width, height };
+}
+
 export async function renderTipSubjectCover({ inputFile, visualFile, renderDirectory, browserExecutable, browserSha256 }) {
   const spec = JSON.parse((await readTipCoverFile(inputFile, 4096)).toString('utf8'));
   return renderTipSubjectCoverFromSpec({ spec, visualFile, renderDirectory, browserExecutable, browserSha256 });
@@ -197,7 +210,7 @@ export async function renderTipSubjectCoverFromSpec({ spec, visualFile, renderDi
   const [manifest, master, visualBytes, logo, font] = await Promise.all([
     readTipCoverFile(join(renderDirectory, `${stem}.manifest.json`), 64 * 1024),
     readTipCoverFile(join(renderDirectory, `${stem}.mp4`), 50 * 1024 * 1024),
-    readTipCoverFile(visualFile, 8 * 1024 * 1024),
+    readTipCoverFile(visualFile, MAX_TIP_SUBJECT_VISUAL_BYTES),
     readTipCoverFile(new URL('../public/tip-v11/logo.png', import.meta.url), 2 * 1024 * 1024),
     readTipCoverFile(new URL('../public/tip-v11/fonts/Poppins-normal-800-latin.woff2', import.meta.url), 64 * 1024),
   ]);

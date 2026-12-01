@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { deflateSync } from 'node:zlib';
 import { deliverTipSubjectCover } from './deliver-tip-subject-cover.mjs';
 import { deliverTipV11ReportWithCover } from './deliver-tip-v11-report.mjs';
+import { provisionTipSubjectVisual } from './provision-tip-subject-visual.mjs';
 import { readTipSubjectVisual, renderTipSubjectCover, validateTipSubjectCoverInput, verifyTipSubjectCoverSource } from './render-tip-subject-cover.mjs';
 import { TIP_V11_TEMPLATE } from './tip-v11-contract.mjs';
 import { buildTipV11RenderManifest, collectTipV11StaticFiles } from './tip-v11-render-manifest.mjs';
@@ -117,6 +118,39 @@ test('offline subject cover repeatability, metadata-independent RGB identity and
     assert.equal(first.receipt.cover_bytes, first.cover.length);
     assert.equal(first.receipt.source_visual_pixels_sha256, pixelsSha);
     assert.equal(first.receiptBytes.toString(), JSON.stringify(first.receipt));
+
+    await t.test('source-only normalization matches the cover and stages immutable exact bytes', async () => {
+      const canonical = await realpath(shared);
+      const assetDirectory = join(canonical, 'source-visual-store');
+      await mkdir(assetDirectory);
+      const visualFile = await realpath(files.visualFile);
+      const options = { visualFile, browserExecutable, browserSha256 };
+      const identity = await provisionTipSubjectVisual(options);
+      assert.deepEqual(identity, { contract: 'tip-v11-subject-visual-v1', sourceVisualSha256: first.receipt.source_visual_sha256,
+        sourceVisualPixelsSha256: first.receipt.source_visual_pixels_sha256, bytes: local.visual.length, mime: 'image/png', width: w, height: h });
+      assert.deepEqual(await readdir(assetDirectory), []);
+      assert.deepEqual(await provisionTipSubjectVisual({ ...options, assetDirectory }), identity);
+      const target = join(assetDirectory, identity.sourceVisualSha256);
+      assert.deepEqual(await readFile(target), local.visual);
+      const initial = await lstat(target);
+      assert.equal(initial.mode & 0o777, 0o600);
+      assert.deepEqual(await provisionTipSubjectVisual({ ...options, assetDirectory }), identity);
+      assert.equal((await lstat(target)).ino, initial.ino);
+      await rm(target);
+      await symlink(visualFile, target);
+      await assert.rejects(provisionTipSubjectVisual({ ...options, assetDirectory }));
+      assert.equal((await lstat(target)).isSymbolicLink(), true);
+      await rm(target);
+      await writeFile(target, Buffer.from('conflicting content'));
+      await assert.rejects(provisionTipSubjectVisual({ ...options, assetDirectory }), /already contains different bytes/);
+      assert.equal(await readFile(target, 'utf8'), 'conflicting content');
+      const outside = join(canonical, 'symlinked-directory');
+      await symlink(assetDirectory, outside);
+      await assert.rejects(provisionTipSubjectVisual({ ...options, assetDirectory: outside }), /without symlinks/);
+      await assert.rejects(provisionTipSubjectVisual({ ...options, visualFile: join(outside, identity.sourceVisualSha256) }), /without symlinks/);
+      assert.deepEqual(await readdir(assetDirectory), [identity.sourceVisualSha256]);
+    });
+
     const changedMetadata = fixturePng([chunk('tEXt', Buffer.from('Note\0Offline fixture'))]);
     await writeFile(files.visualFile, changedMetadata);
     await writeFile(files.inputFile, JSON.stringify({ ...local.spec, source_visual_sha256: hash(changedMetadata),
