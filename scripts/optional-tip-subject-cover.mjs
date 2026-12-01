@@ -12,6 +12,20 @@ import { parseTipSubjectCoverApproval, TIP_SUBJECT_COVER_INPUT } from './tip-v11
 const batch = fileURLToPath(new URL('../out/batch', import.meta.url));
 const sha = /^[a-f0-9]{64}$/u;
 
+export async function resolvePreparedTipCoverBrowser(override, expectedSha) {
+  if (typeof expectedSha !== 'string' || !sha.test(expectedSha)) throw new Error('Expected a reviewed Chromium SHA-256');
+  if (override !== undefined && override !== '') {
+    if (typeof override !== 'string' || !isAbsolute(override)) throw new Error('Expected an absolute Chromium executable');
+    return override;
+  }
+  const { ensureBrowser } = await import('@remotion/renderer');
+  const discovered = await ensureBrowser({
+    logLevel: 'error', onBrowserDownload() { throw new Error('The locked Remotion Chromium was not prepared'); },
+  });
+  if (discovered.type !== 'local-puppeteer-browser' || !isAbsolute(discovered.path)) throw new Error('Expected cached Remotion Chromium');
+  return discovered.path;
+}
+
 /** Runs only after the shared private report delivery acknowledges the master. */
 export async function deliverOptionalTipSubjectCover({ report, masterSha, spec }, env, {
   request, fetchToken, renderDirectory = batch,
@@ -39,10 +53,15 @@ export async function deliverOptionalTipSubjectCover({ report, masterSha, spec }
     return 'proof_rejected';
   }
   const sourceMode = env.TIP_COVER_PRIVATE_ATTEMPT_SOURCE || 'false';
-  const browserExecutable = env.TIP_COVER_BROWSER_EXECUTABLE ?? '';
-  const browserSha256 = env.TIP_COVER_BROWSER_SHA256 ?? '';
-  if ((sourceMode !== 'true' && sourceMode !== 'false') || !isAbsolute(browserExecutable) || !sha.test(browserSha256)
+  const browserSha256 = env.TIP_COVER_BROWSER_SHA256;
+  if ((sourceMode !== 'true' && sourceMode !== 'false')
     || ((sourceMode === 'true' || !approval.coverSha256) && (!env.ACTIONS_ID_TOKEN_REQUEST_URL || !env.ACTIONS_ID_TOKEN_REQUEST_TOKEN))) {
+    return 'runner_unavailable';
+  }
+  let browserExecutable;
+  try {
+    browserExecutable = await resolvePreparedTipCoverBrowser(env.TIP_COVER_BROWSER_EXECUTABLE, browserSha256);
+  } catch {
     return 'runner_unavailable';
   }
   let visualFile;

@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { deflateSync } from 'node:zlib';
@@ -77,6 +79,23 @@ test('the square-metre superscript is accepted without widening the symbol white
   assert.equal(validateTipSubjectCoverInput(spec).title, areaTitle);
   for (const symbol of ['³', '¹', '⅔', '₃']) {
     assert.throws(() => validateTipSubjectCoverInput({ ...spec, title: areaTitle.replace('²', symbol) }), /Invalid exact/);
+  }
+});
+
+test('a missing Remotion cache stops before browser download', async () => {
+  const cwd = await mkdtemp(join(tmpdir(), 'jamm-cover-empty-cache-'));
+  try {
+    await writeFile(join(cwd, 'package.json'), '{}');
+    const helper = new URL('./optional-tip-subject-cover.mjs', import.meta.url).href;
+    const child = spawnSync(process.execPath, ['--input-type=module', '--eval', `
+      import assert from 'node:assert/strict';
+      import { resolvePreparedTipCoverBrowser } from ${JSON.stringify(helper)};
+      await assert.rejects(resolvePreparedTipCoverBrowser(undefined, 'a'.repeat(64)), /not prepared/);
+    `], { cwd, encoding: 'utf8', timeout: 10_000 });
+    assert.equal(child.status, 0, child.stderr || String(child.error ?? ''));
+    assert.deepEqual(await readdir(cwd), ['package.json']);
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
   }
 });
 
@@ -299,6 +318,34 @@ test('offline subject cover repeatability, metadata-independent RGB identity and
       assert.deepEqual(await deliverTipV11ReportWithCover(report, runEnv, opts), { reportStored: true, cover: 'stored' });
       assert.deepEqual(observed, ['tip-v11-report', 'tip-v11-report', 'tip-v11-report', 'tip-v11-report', 'tip-v11-report',
         'tip-v11-report', 'tip-v11-cover']);
+
+      await reportTest.test('a valid pin uses prepared Remotion Chromium only when no absolute override is set', async () => {
+        const fixture = join(await realpath(shared), 'remotion-cache');
+        await mkdir(fixture);
+        await writeFile(join(fixture, 'package.json'), '{}');
+        const require = createRequire(import.meta.url);
+        const { getRevisionInfo, TESTED_VERSION } = require(join(dirname(require.resolve('@remotion/renderer')), 'browser/BrowserFetcher.js'));
+        const here = process.cwd();
+        process.chdir(fixture);
+        try {
+          const withoutOverride = { ...runEnv, TIP_COVER_BROWSER_EXECUTABLE: '' };
+          assert.deepEqual(await deliverTipV11ReportWithCover(report, withoutOverride, { ...opts, spec: {} }),
+            { reportStored: true, cover: 'not_requested' });
+          assert.deepEqual(await deliverTipV11ReportWithCover(report, { ...withoutOverride, TIP_COVER_BROWSER_SHA256: 'bad-pin' }, opts),
+            { reportStored: true, cover: 'runner_unavailable' });
+          const { executablePath, folderPath } = getRevisionInfo('headless-shell');
+          await mkdir(dirname(executablePath), { recursive: true });
+          await symlink(browserExecutable, executablePath);
+          await writeFile(join(dirname(folderPath), 'VERSION'), TESTED_VERSION);
+          assert.deepEqual(await deliverTipV11ReportWithCover(report, withoutOverride, opts), { reportStored: true, cover: 'stored' });
+          assert.deepEqual(await deliverTipV11ReportWithCover(report, { ...withoutOverride, TIP_COVER_BROWSER_SHA256: '0'.repeat(64) }, opts),
+            { reportStored: true, cover: 'render_unconfirmed' });
+          assert.deepEqual(await deliverTipV11ReportWithCover(report, { ...withoutOverride, TIP_COVER_BROWSER_EXECUTABLE: './chrome' }, opts),
+            { reportStored: true, cover: 'runner_unavailable' });
+        } finally {
+          process.chdir(here);
+        }
+      });
 
       await reportTest.test('private source retries one exact scoped GET only for transient errors', async () => {
         const scratch = join(await realpath(shared), 'private-source-scratch');
