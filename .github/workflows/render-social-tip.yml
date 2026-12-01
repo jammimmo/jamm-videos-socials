@@ -17,6 +17,7 @@ jobs:
     timeout-minutes: ${{ github.event.client_payload.evidence.destinationMediaContract == 'tip-v11-destination-manifest-v1' && 45 || 30 }}
     env:
       TIP_COVER_ASSET_DIRECTORY: ${{ vars.TIP_COVER_ASSET_DIRECTORY }}
+      TIP_COVER_PRIVATE_ATTEMPT_SOURCE: ${{ vars.TIP_COVER_PRIVATE_ATTEMPT_SOURCE }}
       TIP_COVER_BROWSER_EXECUTABLE: ${{ vars.TIP_COVER_BROWSER_EXECUTABLE }}
       TIP_COVER_BROWSER_SHA256: ${{ vars.TIP_COVER_BROWSER_SHA256 }}
     steps:

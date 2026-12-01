@@ -1,10 +1,11 @@
-import { lstat, realpath } from 'node:fs/promises';
+import { lstat, realpath, rm } from 'node:fs/promises';
 import { isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deliverTipSubjectCover } from './deliver-tip-subject-cover.mjs';
 import { readTipDeliveryTarget } from './deliver-tip-video.mjs';
 import { readTipCoverFile, renderTipSubjectCoverFromSpec } from './render-tip-subject-cover.mjs';
 import { TIP_V11_TEMPLATE } from './tip-v11-contract.mjs';
+import { stagePrivateTipCoverSource } from './tip-v11-private-cover-source.mjs';
 import { renderEvidence } from './tip-v11-render-evidence.mjs';
 import { parseTipSubjectCoverApproval, TIP_SUBJECT_COVER_INPUT } from './tip-v11-subject-cover-input.mjs';
 
@@ -37,30 +38,46 @@ export async function deliverOptionalTipSubjectCover({ report, masterSha, spec }
   } catch {
     return 'proof_rejected';
   }
-  const root = env.TIP_COVER_ASSET_DIRECTORY ?? '';
+  const sourceMode = env.TIP_COVER_PRIVATE_ATTEMPT_SOURCE || 'false';
   const browserExecutable = env.TIP_COVER_BROWSER_EXECUTABLE ?? '';
   const browserSha256 = env.TIP_COVER_BROWSER_SHA256 ?? '';
-  if (!isAbsolute(root) || !isAbsolute(browserExecutable) || !sha.test(browserSha256)
-    || (!approval.coverSha256 && (!env.ACTIONS_ID_TOKEN_REQUEST_URL || !env.ACTIONS_ID_TOKEN_REQUEST_TOKEN))) return 'runner_unavailable';
+  if ((sourceMode !== 'true' && sourceMode !== 'false') || !isAbsolute(browserExecutable) || !sha.test(browserSha256)
+    || ((sourceMode === 'true' || !approval.coverSha256) && (!env.ACTIONS_ID_TOKEN_REQUEST_URL || !env.ACTIONS_ID_TOKEN_REQUEST_TOKEN))) {
+    return 'runner_unavailable';
+  }
   let visualFile;
-  try {
-    if (await realpath(root) !== resolve(root) || !(await lstat(root)).isDirectory()) return 'runner_unavailable';
-    visualFile = join(root, approval.sourceVisualSha256);
-    if (!(await lstat(visualFile)).isFile()) return 'visual_unavailable';
-  } catch {
-    return 'visual_unavailable';
+  let privateDirectory;
+  if (sourceMode === 'true') {
+    const staged = await stagePrivateTipCoverSource(target, approval.sourceVisualSha256, env, { request, fetchToken });
+    if (staged.status !== 'available') return staged.status;
+    visualFile = staged.path;
+    privateDirectory = staged.directory;
+  } else {
+    const root = env.TIP_COVER_ASSET_DIRECTORY ?? '';
+    if (!isAbsolute(root)) return 'runner_unavailable';
+    try {
+      if (await realpath(root) !== resolve(root) || !(await lstat(root)).isDirectory()) return 'runner_unavailable';
+      visualFile = join(root, approval.sourceVisualSha256);
+      if (!(await lstat(visualFile)).isFile()) return 'visual_unavailable';
+    } catch {
+      return 'visual_unavailable';
+    }
   }
 
-  let rendered;
   try {
-    rendered = await renderTipSubjectCoverFromSpec({ spec: {
-      contract: TIP_SUBJECT_COVER_INPUT, job_id: target.jobId, post_id: spec.adviceCover.postId,
-      title: spec.title, source_script_sha256: spec.sourceScriptSha256, master_sha256: masterSha,
-      render_manifest_sha256: audit.render_manifest_sha256, source_visual_sha256: approval.sourceVisualSha256,
-      source_visual_pixels_sha256: approval.sourceVisualPixelsSha256,
-    }, visualFile, renderDirectory, browserExecutable, browserSha256 });
-  } catch {
-    return 'render_unconfirmed';
+    let rendered;
+    try {
+      rendered = await renderTipSubjectCoverFromSpec({ spec: {
+        contract: TIP_SUBJECT_COVER_INPUT, job_id: target.jobId, post_id: spec.adviceCover.postId,
+        title: spec.title, source_script_sha256: spec.sourceScriptSha256, master_sha256: masterSha,
+        render_manifest_sha256: audit.render_manifest_sha256, source_visual_sha256: approval.sourceVisualSha256,
+        source_visual_pixels_sha256: approval.sourceVisualPixelsSha256,
+      }, visualFile, renderDirectory, browserExecutable, browserSha256 });
+    } catch {
+      return 'render_unconfirmed';
+    }
+    return await deliverTipSubjectCover({ ...rendered, approvedCoverSha256: approval.coverSha256 }, env, { request, fetchToken });
+  } finally {
+    if (privateDirectory) await rm(privateDirectory, { recursive: true, force: true });
   }
-  return deliverTipSubjectCover({ ...rendered, approvedCoverSha256: approval.coverSha256 }, env, { request, fetchToken });
 }

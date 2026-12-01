@@ -241,7 +241,7 @@ test('offline subject cover repeatability, metadata-independent RGB identity and
       assert.equal(sent, 1);
     });
 
-    await t.test('real report delivery appends the exact local cover only after acknowledgment', async () => {
+    await t.test('real report delivery appends the exact local cover only after acknowledgment', async reportTest => {
       const master = join(shared, `tip-${job}.mp4`);
       const inventory = await collectTipV11StaticFiles(fileURLToPath(new URL('../', import.meta.url)));
       const manifest = await buildTipV11RenderManifest({ inventory, voiceSource: 'provider',
@@ -299,6 +299,68 @@ test('offline subject cover repeatability, metadata-independent RGB identity and
       assert.deepEqual(await deliverTipV11ReportWithCover(report, runEnv, opts), { reportStored: true, cover: 'stored' });
       assert.deepEqual(observed, ['tip-v11-report', 'tip-v11-report', 'tip-v11-report', 'tip-v11-report', 'tip-v11-report',
         'tip-v11-report', 'tip-v11-cover']);
+
+      await reportTest.test('private source uses an exact scoped GET after the report and cleans its staging directory', async () => {
+        const scratch = join(await realpath(shared), 'private-source-scratch');
+        await mkdir(scratch);
+        const privateEnv = { ...runEnv, TIP_COVER_PRIVATE_ATTEMPT_SOURCE: 'true', RUNNER_TEMP: scratch };
+        const sourceDigest = approval.sourceVisualSha256;
+        const sourceAudience = `urn:jammimmo:tip-v11:subject-cover-source:${hash(JSON.stringify([job, attempt, sourceDigest]))}`;
+        const { coverSha256: _unused, ...hostedApproval } = approval;
+        const hostedSpec = { ...tipSpec, adviceCover: { postId: post, approval: hostedApproval } };
+        const goodImage = (body = local.visual, headers = {}) => new Response(body, { headers: {
+          'Content-Type': 'image/png', 'Content-Length': String(local.visual.length), ...headers,
+        } });
+        const outcomes = [
+          ['redirect', () => new Response(null, { status: 302, headers: { Location: 'https://outside.invalid' } }), 'visual_rejected'],
+          ['missing', () => new Response(null, { status: 404 }), 'visual_unavailable'],
+          ['unavailable', () => new Response(null, { status: 503 }), 'visual_temporarily_unavailable'],
+          ['large', () => goodImage(local.visual, { 'Content-Length': '8388609' }), 'visual_rejected'],
+          ['mixed', () => goodImage(local.visual, { 'Content-Type': 'image/jpeg' }), 'visual_rejected'],
+          ['wrong_digest', () => goodImage(changedMetadata, { 'Content-Length': String(changedMetadata.length) }), 'visual_rejected'],
+          ['overflow', () => goodImage(Buffer.concat([local.visual, Buffer.from('extra')])), 'visual_rejected'],
+          ['truncated', () => goodImage(local.visual.subarray(0, -1)), 'visual_rejected'],
+          ['wrong_pixels', () => goodImage(), 'render_unconfirmed'],
+          ['exact', () => goodImage(), 'stored'],
+        ];
+        for (const [name, result, outcome] of outcomes) {
+          const phases = [];
+          const spec = name === 'wrong_pixels' ? { ...hostedSpec, adviceCover: { postId: post,
+            approval: { ...hostedApproval, sourceVisualPixelsSha256: '0'.repeat(64) } } } : hostedSpec;
+          const delivered = await deliverTipV11ReportWithCover(report, privateEnv, { ...opts, spec,
+            fetchToken: async url => {
+              const audience = url.searchParams.get('audience');
+              phases.push(audience === sourceAudience ? 'source_identity' : 'cover_identity');
+              return Response.json({ value: `fake.${phases.at(-1)}.token` });
+            },
+            request: async (url, options) => {
+              const action = url.searchParams.get('action');
+              phases.push(action);
+              if (action === 'tip-v11-report') return new Response(null, { status: 204 });
+              assert.equal(url.pathname, '/api/tour/callback');
+              assert.equal(url.origin, TIP_DELIVERY_ORIGIN);
+              assert.equal(url.searchParams.get('attempt'), attempt);
+              assert.equal(options.redirect, 'manual');
+              assert.equal(options.headers['Authorization'], `Bearer ${env.TIP_CALLBACK_TOKEN}`);
+              assert.equal(options.headers['X-Job-Id'], job);
+              if (action === 'tip-v11-cover-source') {
+                assert.equal(options.method, 'GET');
+                assert.equal(options.headers['X-Tip-Source-Visual-Sha256'], sourceDigest);
+                assert.equal(options.headers['X-Tip-Workflow-OIDC'], 'fake.source_identity.token');
+                return result();
+              }
+              assert.equal(action, 'tip-v11-cover');
+              assert.equal(options.headers['X-Tip-Workflow-OIDC'], 'fake.cover_identity.token');
+              assert.deepEqual(options.body, first.cover);
+              return Response.json(acknowledgment);
+            },
+          });
+          assert.deepEqual(delivered, { reportStored: true, cover: outcome }, name);
+          assert.deepEqual(phases, ['tip-v11-report', 'source_identity', 'tip-v11-cover-source',
+            ...(name === 'exact' ? ['cover_identity', 'tip-v11-cover'] : [])], name);
+          assert.deepEqual(await readdir(scratch), [], name);
+        }
+      });
     });
   } finally {
     await rm(shared, { recursive: true, force: true });

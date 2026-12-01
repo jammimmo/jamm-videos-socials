@@ -50,6 +50,14 @@ export async function requestTipSubjectCoverOidc(jobId, attemptToken, header, en
   return requestGithubOidc(tipSubjectCoverAudience(jobId, attemptToken, header), env, fetchToken);
 }
 
+export async function requestTipSubjectCoverSourceOidc(jobId, attemptToken, sourceVisualSha256, env, fetchToken) {
+  if (!UUID.test(jobId) || !UUID.test(attemptToken) || !SHA256.test(sourceVisualSha256)) {
+    throw new Error('V11 subject cover source binding is invalid');
+  }
+  const binding = sha256(JSON.stringify([jobId, attemptToken, sourceVisualSha256]));
+  return requestGithubOidc(`urn:jammimmo:tip-v11:subject-cover-source:${binding}`, env, fetchToken);
+}
+
 export function tipNarrationAudience(jobId, attemptToken, wavSha256) {
   if (!UUID.test(jobId) || !UUID.test(attemptToken) || !SHA256.test(wavSha256)) {
     throw new Error('V11 narration audience is invalid');
