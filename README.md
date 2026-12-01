@@ -104,6 +104,10 @@ Le script crée `cover.png` et `cover.json`. Conserver les octets de `cover.json
 
 Après rattachement du rapport privé du master, l’appelant peut utiliser `deliverTipSubjectCover` avec un transport explicite. Il fournit soit le SHA-256 de sortie approuvé par le job, soit le transport OIDC du run GitHub qui atteste le reçu exact. Le script de rendu s’arrête à l’écriture des deux fichiers locaux.
 
+Le point d’entrée commun de livraison exécute cette étape après confirmation du master et du rapport privé. Le dispatch V11 privé doit contenir `evidence.adviceCover` avec `contract: "tip-v11-subject-cover-input-v1"`, `sourceVisualSha256`, `sourceVisualPixelsSha256` et éventuellement `coverSha256`. Il réutilise `job.postId` et le titre validé dans le dispatch. Les contrôles du manifest et du MP4 sont liés au rapport confirmé.
+
+Le runner lit l’image dans `TIP_COVER_ASSET_DIRECTORY`, sous un nom égal à son SHA-256 sans extension. Ce dossier canonique doit être provisionné avec des illustrations déjà approuvées. Il faut également renseigner `TIP_COVER_BROWSER_EXECUTABLE` et `TIP_COVER_BROWSER_SHA256`. L’étape est inactive pour les anciens dispatches et donne un résultat distinct du rapport lorsque l’image, le runner ou l’attestation sont indisponibles. Un nouvel essai d’envoi conserve le même reçu, les mêmes octets et le même essai d’origine. Le mini-PC utilise une empreinte finale préapprouvée quand il ne dispose pas de l’identité GitHub du rendu.
+
 ```bash
 TIP_COVER_TEST_BROWSER="$browser_path" TIP_COVER_BROWSER_SHA256="$browser_sha" \
   node --test scripts/render-tip-subject-cover.test.mjs

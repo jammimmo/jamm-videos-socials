@@ -7,6 +7,7 @@ import { freshTipContract, OUTRO } from './fresh-tip-contract.mjs';
 import { makeTipV11Spec, TIP_V11_BRAND, TIP_V11_SLOGAN } from './tip-v11-contract.mjs';
 import { digestTipValue } from './tip-v11-render-manifest.mjs';
 import { parseReviewedNarration, REVIEWED_NARRATION_DISPATCH, stagePrivateReviewedNarration, TIP_DELIVERY_ORIGIN } from './tip-v11-reviewed-narration.mjs';
+import { parseTipSubjectCoverApproval } from './tip-v11-subject-cover-input.mjs';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const HEX64_RE = /^[a-f0-9]{64}$/;
@@ -116,11 +117,13 @@ export function materializeDispatchedTip(raw, { legacy = false, rendererSha } = 
 
   const fr = sentencesToFiveParts(scriptFr);
   if (v11) {
+    const approval = strictDelivery ? parseTipSubjectCoverApproval(evidence.adviceCover) : null;
     const spec = {
       ...makeTipV11Spec({ id: `tip-${jobId}`, title, body: fr }),
       sourceScriptSha256: digestTipValue(content.scriptFr),
       ...(reviewedNarration && { reviewedNarration }),
       ...(destinations && { destinationMediaContract: TIP_DESTINATION_MEDIA_CONTRACT }),
+      ...(Object.hasOwn(evidence, 'adviceCover') && { adviceCover: approval ? { approval, postId: job.postId.toLowerCase() } : null }),
     };
     return { jobId, callbackUrl, uploadUrl, callbackToken, spec, ...(strictDelivery && { strictDelivery: true }) };
   }

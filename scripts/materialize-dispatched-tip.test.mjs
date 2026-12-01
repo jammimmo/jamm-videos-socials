@@ -189,6 +189,23 @@ function v11Payload() {
   return data;
 }
 
+test('optional cover copies exact immutable approval into private V11 spec without accepting a locator', () => {
+  const candidate = v11Payload();
+  const approval = { contract: 'tip-v11-subject-cover-input-v1', sourceVisualSha256: 'a'.repeat(64),
+    sourceVisualPixelsSha256: 'b'.repeat(64), coverSha256: 'c'.repeat(64) };
+  assert.equal(Object.hasOwn(materialize(candidate).spec, 'adviceCover'), false);
+  candidate.evidence.adviceCover = approval;
+  assert.equal(materialize(candidate).spec.adviceCover, null);
+  candidate.evidence.mediaStorageMode = 'job_owned_v1';
+  assert.deepEqual(materialize(candidate).spec.adviceCover, { approval, postId: candidate.job.postId });
+  for (const invalid of [{ ...approval, visualFile: '/var/private.png' }, { ...approval, url: 'https://example.invalid/image.png' },
+    { ...approval, sourceVisualSha256: '../other' }, { ...approval, sourceVisualPixelsSha256: null }]) {
+    candidate.evidence.adviceCover = invalid;
+    assert.equal(materialize(candidate).spec.adviceCover, null);
+    assert.ok(materialize(candidate).strictDelivery);
+  }
+});
+
 test('destination opt-in is materialized only from the supported private V11 evidence', t => {
   assert.equal(materialize(v11Payload()).spec.destinationMediaContract, undefined);
   assert.equal(materialize(v11Payload()).strictDelivery, undefined);

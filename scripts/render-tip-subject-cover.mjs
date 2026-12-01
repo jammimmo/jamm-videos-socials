@@ -5,8 +5,8 @@ import { tmpdir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { paintTipSubjectCover } from './paint-tip-subject-cover.mjs';
+import { TIP_SUBJECT_COVER_INPUT } from './tip-v11-subject-cover-input.mjs';
 
-const inputContract = 'tip-v11-subject-cover-input-v1';
 const coverContract = 'tip-v11-subject-cover-v1';
 const maxCoverBytes = 6 * 1024 * 1024;
 const sha = /^[a-f0-9]{64}$/u;
@@ -27,7 +27,7 @@ export function validateTipSubjectCoverInput(value) {
   const optional = 'source_visual_pixels_sha256';
   if (!value || typeof value !== 'object' || Array.isArray(value)
     || !sourceKeys.every(key => Object.hasOwn(value, key)) || Object.keys(value).some(key => !sourceKeys.includes(key) && key !== optional)
-    || value.contract !== inputContract || typeof value.job_id !== 'string' || !uuid.test(value.job_id)
+    || value.contract !== TIP_SUBJECT_COVER_INPUT || typeof value.job_id !== 'string' || !uuid.test(value.job_id)
     || typeof value.post_id !== 'string' || !uuid.test(value.post_id) || !validTitle(value.title)
     || ['source_script_sha256', 'master_sha256', 'render_manifest_sha256', 'source_visual_sha256',
       ...(Object.hasOwn(value, optional) ? [optional] : [])].some(key => typeof value[key] !== 'string' || !sha.test(value[key]))) {
@@ -101,8 +101,8 @@ export function readTipSubjectVisual(bytes) {
   return { width: dimensions[0], height: dimensions[1], mime: png ? 'image/png' : 'image/jpeg' };
 }
 
-async function fileBytes(path, limit) {
-  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+export async function readTipCoverFile(path, limit) {
+  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const stat = await file.stat();
     const { size } = stat;
@@ -187,14 +187,19 @@ async function paintInChromium(browserExecutable, assets) {
 }
 
 export async function renderTipSubjectCover({ inputFile, visualFile, renderDirectory, browserExecutable, browserSha256 }) {
-  const spec = validateTipSubjectCoverInput(JSON.parse((await fileBytes(inputFile, 4096)).toString('utf8')));
+  const spec = JSON.parse((await readTipCoverFile(inputFile, 4096)).toString('utf8'));
+  return renderTipSubjectCoverFromSpec({ spec, visualFile, renderDirectory, browserExecutable, browserSha256 });
+}
+
+export async function renderTipSubjectCoverFromSpec({ spec, visualFile, renderDirectory, browserExecutable, browserSha256 }) {
+  validateTipSubjectCoverInput(spec);
   const stem = `tip-${spec.job_id}`;
   const [manifest, master, visualBytes, logo, font] = await Promise.all([
-    fileBytes(join(renderDirectory, `${stem}.manifest.json`), 64 * 1024),
-    fileBytes(join(renderDirectory, `${stem}.mp4`), 50 * 1024 * 1024),
-    fileBytes(visualFile, 8 * 1024 * 1024),
-    fileBytes(new URL('../public/tip-v11/logo.png', import.meta.url), 2 * 1024 * 1024),
-    fileBytes(new URL('../public/tip-v11/fonts/Poppins-normal-800-latin.woff2', import.meta.url), 64 * 1024),
+    readTipCoverFile(join(renderDirectory, `${stem}.manifest.json`), 64 * 1024),
+    readTipCoverFile(join(renderDirectory, `${stem}.mp4`), 50 * 1024 * 1024),
+    readTipCoverFile(visualFile, 8 * 1024 * 1024),
+    readTipCoverFile(new URL('../public/tip-v11/logo.png', import.meta.url), 2 * 1024 * 1024),
+    readTipCoverFile(new URL('../public/tip-v11/fonts/Poppins-normal-800-latin.woff2', import.meta.url), 64 * 1024),
   ]);
   const binding = verifyTipSubjectCoverSource(spec, manifest, master, visualBytes);
   const browserPath = await verifiedBrowser(browserExecutable, browserSha256);

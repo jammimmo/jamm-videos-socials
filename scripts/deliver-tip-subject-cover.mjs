@@ -29,7 +29,7 @@ export async function deliverTipSubjectCover({ cover, receiptBytes, approvedCove
     Authorization: `Bearer ${target.token}`, 'Content-Type': receipt.mime, 'Content-Length': String(body.length),
     'X-Job-Id': target.jobId, 'X-Tip-Cover-Receipt': header, ...(oidc && { 'X-Tip-Workflow-OIDC': oidc }),
   };
-  const result = await postTipDelivery(target.url, { headers, body, timeout: 60_000 },
+  const result = await postTipDelivery(target.url, { headers, body, timeout: 10_000 },
     reply => reply?.ok === true && reply.jobId === target.jobId && reply.postId === receipt.post_id
       && reply.sha256 === receipt.cover_sha256 && reply.stored === true,
     { request: transport.request, sleep: transport.sleep, now: transport.now });

@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { deflateSync } from 'node:zlib';
 import { deliverTipSubjectCover } from './deliver-tip-subject-cover.mjs';
+import { deliverTipV11ReportWithCover } from './deliver-tip-v11-report.mjs';
 import { readTipSubjectVisual, renderTipSubjectCover, validateTipSubjectCoverInput, verifyTipSubjectCoverSource } from './render-tip-subject-cover.mjs';
+import { TIP_V11_TEMPLATE } from './tip-v11-contract.mjs';
+import { buildTipV11RenderManifest, collectTipV11StaticFiles } from './tip-v11-render-manifest.mjs';
 import { TIP_DELIVERY_ORIGIN } from './tip-v11-reviewed-narration.mjs';
 
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -191,6 +195,66 @@ test('offline subject cover repeatability, metadata-independent RGB identity and
       } }), 'rejected');
       assert.equal(await deliverTipSubjectCover(approved, env, transport), 'stored');
       assert.equal(sent, 1);
+    });
+
+    await t.test('real report delivery appends the exact local cover only after acknowledgment', async () => {
+      const master = join(shared, `tip-${job}.mp4`);
+      const inventory = await collectTipV11StaticFiles(fileURLToPath(new URL('../', import.meta.url)));
+      const manifest = await buildTipV11RenderManifest({ inventory, voiceSource: 'provider',
+        plan: { title: local.spec.title, script: 'Scénario fictif.', body: ['Scénario fictif.'], segments: [],
+          assistantEnabled: false, visualTopic: 'general' }, sourceScriptSha256: local.spec.source_script_sha256,
+        raw: master, normalized: master, mix: master, alignment: master, props: master, mp4: master });
+      const manifestBytes = Buffer.from(JSON.stringify(manifest));
+      await writeFile(join(shared, `tip-${job}.manifest.json`), manifestBytes);
+      const report = Buffer.from(JSON.stringify({
+        contract: 'tip-v11-fr-objective-media-evidence-v1', alignment_provenance: '0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf',
+        media_shape: { passed: true }, audio_waveform: { passed: true }, sampled_frame_ocr: { passed: true },
+        media_bytes: local.master.length, media_sha256: manifest.media_sha256, render_manifest_sha256: hash(manifestBytes),
+        render_manifest_b64: manifestBytes.toString('base64'), alignment_sha256: manifest.alignment_sha256,
+        narration_wav_sha256: manifest.narration_wav_sha256, mix_wav_sha256: manifest.mix_wav_sha256,
+      }));
+      const assetRoot = join(await realpath(shared), 'approved');
+      await mkdir(assetRoot);
+      const assetFile = join(assetRoot, local.spec.source_visual_sha256);
+      const approval = { contract: local.spec.contract, sourceVisualSha256: local.spec.source_visual_sha256,
+        sourceVisualPixelsSha256: pixelsSha, coverSha256: first.receipt.cover_sha256 };
+      const tipSpec = { id: `tip-${job}`, template: TIP_V11_TEMPLATE, title: local.spec.title,
+        sourceScriptSha256: local.spec.source_script_sha256, adviceCover: { postId: post, approval } };
+      const runEnv = { ...env, TIP_CALLBACK_URL: `${TIP_DELIVERY_ORIGIN}/api/tour/callback?attempt=${attempt}`,
+        GITHUB_SHA: 'a'.repeat(40), GITHUB_RUN_ID: '42', GITHUB_RUN_ATTEMPT: '1', TIP_COVER_ASSET_DIRECTORY: assetRoot,
+        TIP_COVER_BROWSER_EXECUTABLE: browserExecutable, TIP_COVER_BROWSER_SHA256: browserSha256 };
+      const specFile = join(shared, 'dispatch.json');
+      await writeFile(specFile, JSON.stringify(tipSpec));
+      runEnv.TIP_SPEC_FILE = specFile;
+      const observed = [];
+      const postReport = async (url, options) => {
+        observed.push(url.searchParams.get('action'));
+        if (observed.at(-1) === 'tip-v11-report') {
+          assert.deepEqual(options.body, report);
+          return new Response(null, { status: 204, headers: { 'X-Tip-Editorial-Preflight': 'recorded' } });
+        }
+        assert.equal(observed.at(-1), 'tip-v11-cover');
+        const receipt = JSON.parse(options.headers['X-Tip-Cover-Receipt']);
+        assert.equal(receipt.render_manifest_sha256, hash(manifestBytes));
+        assert.deepEqual(options.body, first.cover);
+        return Response.json(acknowledgment);
+      };
+      const opts = { request: postReport, masterSha: manifest.media_sha256, renderDirectory: shared };
+      assert.deepEqual(await deliverTipV11ReportWithCover(report, runEnv, opts), { reportStored: true, cover: 'visual_unavailable' });
+      await symlink(files.visualFile, assetFile);
+      assert.deepEqual(await deliverTipV11ReportWithCover(report, runEnv, opts), { reportStored: true, cover: 'visual_unavailable' });
+      await rm(assetFile);
+      await writeFile(assetFile, changedMetadata);
+      assert.deepEqual(await deliverTipV11ReportWithCover(report, runEnv, opts), { reportStored: true, cover: 'render_unconfirmed' });
+      await writeFile(assetFile, local.visual);
+      assert.deepEqual(await deliverTipV11ReportWithCover(report, runEnv, { ...opts, masterSha: '0'.repeat(64) }),
+        { reportStored: true, cover: 'proof_rejected' });
+      assert.deepEqual(await deliverTipV11ReportWithCover(report, runEnv, { ...opts, request: async () => new Response(null, { status: 409 }) }),
+        { reportStored: false, cover: 'not_attempted' });
+      assert.deepEqual(await deliverTipV11ReportWithCover(report, runEnv, { ...opts, spec: {} }), { reportStored: true, cover: 'not_requested' });
+      assert.deepEqual(await deliverTipV11ReportWithCover(report, runEnv, opts), { reportStored: true, cover: 'stored' });
+      assert.deepEqual(observed, ['tip-v11-report', 'tip-v11-report', 'tip-v11-report', 'tip-v11-report', 'tip-v11-report',
+        'tip-v11-report', 'tip-v11-cover']);
     });
   } finally {
     await rm(shared, { recursive: true, force: true });
