@@ -75,33 +75,61 @@ export async function paintTipSubjectCover({ visual, logo, font, title, inspectV
   ctx.fillText('CONSEIL IMMO', left + 113, 586);
 
   const words = title.toLocaleUpperCase('fr').replace(/ ([!?;:])/gu, '\u00a0$1').split(' ');
-  for (const fontSize of [102, 92, 82, 72, 64]) {
-    ctx.font = `800 ${fontSize}px JammCover`;
-    const lines = [];
-    for (const word of words) {
-      const last = lines.at(-1);
-      if (last && ctx.measureText(`${last} ${word}`).width <= maxText) lines[lines.length - 1] = `${last} ${word}`;
-      else lines.push(word);
+  const candidates = [[[words.join(' ')]], [], []];
+  for (let first = 1; first < words.length; first++) {
+    const line = words.slice(0, first).join(' ');
+    candidates[1].push([line, words.slice(first).join(' ')]);
+    for (let second = first + 1; second < words.length; second++) {
+      candidates[2].push([line, words.slice(first, second).join(' '), words.slice(second).join(' ')]);
     }
-    if (lines.length > (fontSize <= 72 ? 3 : 2)) continue;
-    ctx.textBaseline = 'alphabetic';
-    const metrics = lines.map(line => ctx.measureText(line));
-    const gap = Math.round(fontSize * .17);
-    const textHeight = metrics.reduce((sum, box) => sum + box.actualBoundingBoxAscent + box.actualBoundingBoxDescent, 0)
-      + gap * (lines.length - 1);
-    if (textHeight > 205 || metrics.some(box => Math.max(box.width, box.actualBoundingBoxRight) > maxText)) continue;
-    let top = 650;
-    for (const [index, box] of metrics.entries()) {
-      ctx.fillStyle = index === 0 ? amber : '#fff9ec';
-      ctx.fillText(lines[index], left, top + box.actualBoundingBoxAscent);
-      top += box.actualBoundingBoxAscent + box.actualBoundingBoxDescent + gap;
-    }
-    const png = canvas.toDataURL('image/png').slice('data:image/png;base64,'.length);
-    const decoded = await decode(png, 'image/png');
-    const correctSize = decoded.width === width && decoded.height === height;
-    decoded.close();
-    if (!correctSize) throw new Error('Painted subject cover did not decode at the expected size');
-    return { png, pixelsSha256 };
   }
-  throw new Error('Subject title does not fit the cover');
+  const shortLine = /^(?:\p{L}{1,3}|\d+)(?:[\s:!?;]+)?$/u;
+  const shortEnding = /(?:^| )(?:À|AU|AUX|DE|DES|DU|EN|ET|LA|LE|LES|OU|PAR|UN|UNE|\d+)$/u;
+  ctx.textBaseline = 'alphabetic';
+
+  function chooseTitleLayout() {
+    let fallback;
+    for (const group of candidates) {
+      if (!group.length) continue;
+      const lineCount = group[0].length;
+      for (let fontSize = lineCount === 3 ? 72 : 102; fontSize >= 64; fontSize -= 2) {
+        ctx.font = `800 ${fontSize}px JammCover`;
+        const gap = Math.round(fontSize * .17);
+        let best;
+        for (const lines of group) {
+          if (lines.some(line => line !== line.trim())) continue;
+          const metrics = lines.map(line => ctx.measureText(line));
+          const widths = metrics.map(box => Math.max(box.width, box.actualBoundingBoxRight));
+          const textHeight = metrics.reduce((sum, box) => sum + box.actualBoundingBoxAscent + box.actualBoundingBoxDescent, 0)
+            + gap * (lines.length - 1);
+          if (textHeight > 205 || widths.some(lineWidth => lineWidth > maxText)) continue;
+          const orphans = lines.length === 1 ? 0 : lines.filter(line => shortLine.test(line)).length
+            + lines.slice(0, -1).filter(line => shortEnding.test(line)).length;
+          const imbalance = Math.max(...widths) - Math.min(...widths);
+          if (!best || orphans < best.orphans || (orphans === best.orphans && imbalance < best.imbalance)) {
+            best = { lines, metrics, fontSize, gap, orphans, imbalance };
+          }
+        }
+        if (best?.orphans === 0) return best;
+        if (best && (!fallback || best.orphans < fallback.orphans)) fallback = best;
+      }
+    }
+    if (!fallback) throw new Error('Subject title does not fit the cover');
+    return fallback;
+  }
+
+  const layout = chooseTitleLayout();
+  ctx.font = `800 ${layout.fontSize}px JammCover`;
+  let top = 650;
+  for (const [index, box] of layout.metrics.entries()) {
+    ctx.fillStyle = index === 0 ? amber : '#fff9ec';
+    ctx.fillText(layout.lines[index], left, top + box.actualBoundingBoxAscent);
+    top += box.actualBoundingBoxAscent + box.actualBoundingBoxDescent + layout.gap;
+  }
+  const png = canvas.toDataURL('image/png').slice('data:image/png;base64,'.length);
+  const decoded = await decode(png, 'image/png');
+  const correctSize = decoded.width === width && decoded.height === height;
+  decoded.close();
+  if (!correctSize) throw new Error('Painted subject cover did not decode at the expected size');
+  return { png, pixelsSha256 };
 }
