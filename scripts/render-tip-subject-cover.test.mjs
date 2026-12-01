@@ -157,6 +157,26 @@ test('offline subject cover repeatability, metadata-independent RGB identity and
       assert.deepEqual(posts[0][2], first.cover);
     });
 
+    await t.test('temporary OIDC outages surface for retry without posting the cover', async () => {
+      let sent = 0;
+      const request = async () => { sent++; return Response.json(acknowledgment); };
+      const networkLoss = async () => { throw new TypeError('connection lost'); };
+      const bodyLoss = async () => new Response(new ReadableStream({ start: controller => controller.error(new TypeError('body lost')) }));
+      for (const fetchToken of [networkLoss, bodyLoss, ...[408, 429, 503].map(status => async () => new Response(null, { status }))]) {
+        assert.equal(await deliverTipSubjectCover(first, env, { fetchToken, request }), 'temporarily_unavailable');
+      }
+      for (const fetchToken of [async () => new Response(null, { status: 403 }), async () => new Response('invalid json'),
+        async () => Response.json({ value: 'invalid token' })]) {
+        assert.equal(await deliverTipSubjectCover(first, env, { fetchToken, request }), 'rejected');
+      }
+      let tokenRequests = 0;
+      const fetchToken = async () => { tokenRequests++; return Response.json({ value: 'fake.signed.token' }); };
+      assert.equal(await deliverTipSubjectCover(first, { ...env, ACTIONS_ID_TOKEN_REQUEST_URL: 'https://unexpected.example/test' },
+        { fetchToken, request }), 'rejected');
+      assert.equal(tokenRequests, 0);
+      assert.equal(sent, 0);
+    });
+
     await t.test('preapproved delivery requires an exact digest and exact stored acknowledgment', async () => {
       const approved = { ...first, approvedCoverSha256: first.receipt.cover_sha256 };
       let sent = 0;

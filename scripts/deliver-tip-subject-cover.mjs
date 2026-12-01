@@ -1,6 +1,6 @@
 import { postTipDelivery, readTipDeliveryTarget } from './deliver-tip-video.mjs';
 import { readSealedTipSubjectCover } from './render-tip-subject-cover.mjs';
-import { requestTipSubjectCoverOidc } from './tip-v11-workflow-oidc.mjs';
+import { requestTipSubjectCoverOidc, TipWorkflowOidcUnavailableError } from './tip-v11-workflow-oidc.mjs';
 
 // Called after the private master report is attached. The caller selects the
 // authorization mode and explicitly provides the local or hosted transport.
@@ -19,8 +19,8 @@ export async function deliverTipSubjectCover({ cover, receiptBytes, approvedCove
     if (typeof transport.fetchToken !== 'function') return 'rejected';
     try {
       oidc = await requestTipSubjectCoverOidc(target.jobId, attempt, header, env, transport.fetchToken);
-    } catch {
-      return 'rejected';
+    } catch (error) {
+      return error instanceof TipWorkflowOidcUnavailableError ? 'temporarily_unavailable' : 'rejected';
     }
   }
   target.url.pathname = '/api/tour/callback';

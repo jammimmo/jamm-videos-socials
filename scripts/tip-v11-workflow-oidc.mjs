@@ -6,6 +6,10 @@ const UUID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const SHA256 = /^[a-f0-9]{64}$/;
 const sha256 = value => createHash('sha256').update(value).digest('hex');
 
+export class TipWorkflowOidcUnavailableError extends Error {
+  constructor() { super('V11 GitHub OIDC temporarily unavailable'); }
+}
+
 export function tipWorkflowAudience(jobId, attemptToken, evidenceHeader) {
   if (!UUID.test(jobId) || !UUID.test(attemptToken) || !evidenceHeader || evidenceHeader.length > 1024) {
     throw new Error('V11 workflow evidence binding is invalid');
@@ -89,13 +93,28 @@ async function requestGithubOidc(audience, env, fetchToken) {
     throw new Error('V11 GitHub OIDC unavailable');
   }
   url.searchParams.set('audience', audience);
-  const response = await fetchToken(url, {
-    headers: { Authorization: `Bearer ${bearer}`, Accept: 'application/json' },
-    redirect: 'error',
-    signal: AbortSignal.timeout(5_000),
-  });
+  let response;
+  try {
+    response = await fetchToken(url, {
+      headers: { Authorization: `Bearer ${bearer}`, Accept: 'application/json' },
+      redirect: 'error',
+      signal: AbortSignal.timeout(5_000),
+    });
+  } catch {
+    throw new TipWorkflowOidcUnavailableError();
+  }
+  if (response.status === 408 || response.status === 429 || (response.status >= 500 && response.status <= 599)) {
+    throw new TipWorkflowOidcUnavailableError();
+  }
   if (response.status !== 200) throw new Error('V11 GitHub OIDC unavailable');
-  const { value } = await response.json();
+  let body;
+  try {
+    body = await response.json();
+  } catch (error) {
+    if (error instanceof SyntaxError) throw new Error('V11 GitHub OIDC response invalid');
+    throw new TipWorkflowOidcUnavailableError();
+  }
+  const value = body?.value;
   if (typeof value !== 'string' || value.length > 8192 || !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(value)) {
     throw new Error('V11 GitHub OIDC response invalid');
   }
