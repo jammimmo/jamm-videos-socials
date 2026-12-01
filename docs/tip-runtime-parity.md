@@ -42,7 +42,7 @@ and keeps that one model resident for its recognition windows. The output compar
 decoded audio and pictures. Equal tools or a shared installer cannot by
 themselves establish an interchangeable render.
 
-The common synthetic fixture from `f0c73b26` is retained. Its v4 receipt records
+The common synthetic fixture from `f0c73b26` is retained. Its v4 receipt recorded
 the measured speech runtime and the decoded picture, decoded audio, frame count
 and caption geometry for the Facebook, Instagram and TikTok layouts. Compare two
 receipts from the same exact renderer commit and the same orchestration attempt with:
@@ -51,10 +51,14 @@ receipts from the same exact renderer commit and the same orchestration attempt 
 node scripts/compare-tip-runner-parity.mjs "$RENDERER_SOURCE_SHA" hosted.json mini.json
 ```
 
-Use the comparator from the reviewed renderer commit. A v3 receipt verifies only
-the master and cannot establish destination parity. The recorded `f0c73b26`
-exercise had equal tools and decoded audio but different decoded pictures. A
-new hosted and mini-PC comparison is required for the v4 receipt.
+Use the comparator from the reviewed renderer commit. The v5 receipt adds the
+synthetic subject cover to the same outbound-blocked fixture. It pins the
+approved Linux Chromium, source PNG, normalized source pixels and title. The
+fixture uses a mock callback and mock OIDC to check a successful retry, source
+byte and pixel mismatches and absent approval. The comparator requires exact
+cover PNG equality independently of the master and destination encodes. The
+fixture removes the source and cover when the run ends. Historical v4 receipts
+remain scoped to their earlier renderer and comparator and cannot satisfy v5.
 
 The production Worker currently accepts only the existing GitHub-hosted advice
 identity. A qualified mini-PC fixture does not grant it a production identity.

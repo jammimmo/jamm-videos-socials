@@ -88,3 +88,40 @@ Le master V11 est vertical, en 1080 × 1920 à 30 images par seconde. Une seule 
 La variable GitHub Actions `TIPS_V11_ASSISTANT_PUBLIC=true` ajoute la démo générale de l’Assistant Jamm. L’activer après vérification de sa présence sur la vitrine. Les trois exemples montrent une estimation, la recherche d’une annonce et la prise de contact avec un conseiller.
 
 La CI de PR exécute les tests de contrat et d’alignement sans Gemini. Pour une recette locale avec une piste déjà disponible, la fonction `renderTipV11` accepte `localNarration` et passe la piste par le même alignement et le même export.
+
+### Couverture éditoriale hors ligne
+
+Le même script produit une couverture verticale de 1080 × 1920 à partir du master V11 scellé et de la photo du sujet choisie en amont. Il lui faut un Chromium local et le SHA-256 attendu de son exécutable. La photo doit être un JPEG ou un PNG fixe et opaque.
+
+```bash
+TIP_COVER_BROWSER_SHA256="$browser_sha" node scripts/render-tip-subject-cover.mjs \
+  cover-input.json subject.jpg render-dir new-cover-dir "$browser_path"
+```
+
+`cover-input.json` porte le contrat `tip-v11-subject-cover-input-v1`, les IDs `job_id` et `post_id`, le `title` final et les SHA-256 `source_script_sha256`, `master_sha256`, `render_manifest_sha256` et `source_visual_sha256`. Le contrat accepte aussi le SHA-256 déjà approuvé `source_visual_pixels_sha256`. Le dossier de rendu contient `tip-<job_id>.mp4` et `tip-<job_id>.manifest.json`. Le titre exact doit correspondre au manifeste du master.
+
+Le script crée `cover.png` et `cover.json`. Conserver les octets de `cover.json` tels quels pour toute vérification de son empreinte. L’empreinte normalisée du visuel s’applique avant recadrage et ajout du titre. Elle couvre la largeur et la hauteur orientées, codées chacune en entier non signé de 32 bits big-endian, puis les pixels RGB8 sRGB opaques sur toute l’image, rangée par rangée. L’approbation du sujet et la livraison appartiennent au système appelant.
+
+Après rattachement du rapport privé du master, l’appelant peut utiliser `deliverTipSubjectCover` avec un transport explicite. Il fournit soit le SHA-256 de sortie approuvé par le job, soit le transport OIDC du run GitHub qui atteste le reçu exact. Le script de rendu s’arrête à l’écriture des deux fichiers locaux.
+
+Le point d’entrée commun de livraison exécute cette étape après confirmation du master et du rapport privé. Le dispatch V11 privé doit contenir `evidence.adviceCover` avec `contract: "tip-v11-subject-cover-input-v1"`, `sourceVisualSha256`, `sourceVisualPixelsSha256` et éventuellement `coverSha256`. Il réutilise `job.postId` et le titre validé dans le dispatch. Les contrôles du manifest et du MP4 sont liés au rapport confirmé.
+
+Le runner lit l’image dans `TIP_COVER_ASSET_DIRECTORY`, sous un nom égal à son SHA-256 sans extension. Ce dossier canonique doit être provisionné avec des illustrations déjà approuvées. Fournir le SHA-256 approuvé de Chromium dans `TIP_COVER_BROWSER_SHA256`. Le renderer vérifie cette empreinte avant de lancer le navigateur déjà préparé par Remotion ou le binaire indiqué par un chemin absolu dans `TIP_COVER_BROWSER_EXECUTABLE`. L’étape est inactive pour les anciens dispatches et donne un résultat distinct du rapport lorsque l’image, le runner ou l’attestation sont indisponibles. Un nouvel essai d’envoi conserve le même reçu, les mêmes octets et le même essai d’origine. Le mini-PC utilise une empreinte finale préapprouvée quand il ne dispose pas de l’identité GitHub du rendu.
+
+Avec `TIP_COVER_PRIVATE_ATTEMPT_SOURCE=true`, la source approuvée est lue via le callback exact de l’essai après confirmation du rapport privé. Le Worker doit autoriser le job, son jeton d’essai et l’identité OIDC du workflow. Le fichier JPEG ou PNG passe par un dossier temporaire privé sous `RUNNER_TEMP`, puis le renderer vérifie les pixels avant de composer le titre et supprime la copie locale. Une panne temporaire de lecture permet un seul rejeu avec le même jeton, après 250 ms. Si la source reste indisponible ou échoue à un contrôle, l’étape optionnelle s’arrête et le rapport reste confirmé.
+
+Pour contrôler ou préparer une illustration déjà revue, utiliser le Chromium local épinglé du runner. Le mode `--inspect` imprime le reçu sans ajouter de fichier au dossier d’illustrations.
+
+```bash
+TIP_COVER_BROWSER_SHA256="$browser_sha" node scripts/provision-tip-subject-visual.mjs \
+  reviewed-image.jpg --inspect "$browser_path" > visual-receipt.json
+TIP_COVER_BROWSER_SHA256="$browser_sha" node scripts/provision-tip-subject-visual.mjs \
+  reviewed-image.jpg "$approved_asset_directory" "$browser_path" > staged-receipt.json
+```
+
+Le dossier de destination doit déjà exister. L’outil publie les octets d’origine dans le fichier privé `<sourceVisualSha256>` et relit leur contenu. Le reçu `tip-v11-subject-visual-v1` contient les deux SHA-256, le nombre d’octets, le type MIME et les dimensions orientées. Un rejeu du même fichier confirme les octets présents. Un lien symbolique ou un contenu différent à cet emplacement fait échouer l’étape. Les deux runners doivent relire ces mêmes empreintes avec leur navigateur épinglé après la remise autorisée du fichier.
+
+```bash
+TIP_COVER_TEST_BROWSER="$browser_path" TIP_COVER_BROWSER_SHA256="$browser_sha" \
+  node --test scripts/render-tip-subject-cover.test.mjs
+```

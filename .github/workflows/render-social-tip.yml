@@ -15,6 +15,11 @@ jobs:
       id-token: write
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ github.event.client_payload.evidence.destinationMediaContract == 'tip-v11-destination-manifest-v1' && 45 || 30 }}
+    env:
+      TIP_COVER_ASSET_DIRECTORY: ${{ vars.TIP_COVER_ASSET_DIRECTORY }}
+      TIP_COVER_PRIVATE_ATTEMPT_SOURCE: ${{ vars.TIP_COVER_PRIVATE_ATTEMPT_SOURCE }}
+      TIP_COVER_BROWSER_EXECUTABLE: ${{ vars.TIP_COVER_BROWSER_EXECUTABLE }}
+      TIP_COVER_BROWSER_SHA256: ${{ vars.TIP_COVER_BROWSER_SHA256 }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -156,7 +161,7 @@ jobs:
           fi
           if [ -n "${ATTESTATION}" ]; then
             unset ATTESTATION
-            node scripts/deliver-tip-v11-report.mjs "${REPORT}" || true
+            node scripts/deliver-tip-v11-report.mjs "${REPORT}" "${SHA256}" || true
           fi
 
       - name: Deliver the master, destination variants and bound report
