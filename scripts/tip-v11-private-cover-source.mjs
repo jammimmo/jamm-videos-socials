@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
+import { setTimeout as wait } from 'node:timers/promises';
 import { MAX_TIP_SUBJECT_VISUAL_BYTES, readTipSubjectVisual } from './render-tip-subject-cover.mjs';
 import { TIP_DELIVERY_ORIGIN } from './tip-v11-reviewed-narration.mjs';
 import { requestTipSubjectCoverSourceOidc, TipWorkflowOidcUnavailableError } from './tip-v11-workflow-oidc.mjs';
@@ -8,6 +9,7 @@ import { requestTipSubjectCoverSourceOidc, TipWorkflowOidcUnavailableError } fro
 const unavailable = 'visual_temporarily_unavailable';
 const rejected = 'visual_rejected';
 const sha = /^[a-f0-9]{64}$/u;
+const retryDelayMs = 250;
 
 async function readExactImage(response) {
   const declared = response.headers.get('Content-Length') ?? '';
@@ -43,6 +45,26 @@ async function readExactImage(response) {
   return offset === size ? { bytes, mime } : { status: rejected };
 }
 
+async function fetchExactImage(sourceUrl, headers, request) {
+  let response;
+  try {
+    response = await request(new URL(sourceUrl), {
+      method: 'GET', redirect: 'manual', signal: AbortSignal.timeout(10_000), headers,
+    });
+  } catch {
+    return { status: unavailable };
+  }
+  if (response.redirected || response.status !== 200) {
+    await response.body?.cancel().catch(() => {});
+    if (response.redirected) return { status: rejected };
+    if (response.status === 408 || response.status === 429 || (response.status >= 500 && response.status <= 599)) {
+      return { status: unavailable };
+    }
+    return { status: response.status === 404 ? 'visual_unavailable' : rejected };
+  }
+  return readExactImage(response);
+}
+
 /** Fetch only the photo selected by the immutable job for this one renderer attempt. */
 export async function stagePrivateTipCoverSource(target, sourceVisualSha256, env, { request, fetchToken }) {
   const url = new URL(env.TIP_CALLBACK_URL);
@@ -65,22 +87,15 @@ export async function stagePrivateTipCoverSource(target, sourceVisualSha256, env
     return { status: error instanceof TipWorkflowOidcUnavailableError ? unavailable : rejected };
   }
   url.searchParams.set('action', 'tip-v11-cover-source');
-  let response;
-  try {
-    response = await request(url, { method: 'GET', redirect: 'manual', signal: AbortSignal.timeout(10_000), headers: {
-      Accept: 'image/png, image/jpeg', 'Accept-Encoding': 'identity', Authorization: `Bearer ${target.token}`,
-      'X-Job-Id': target.jobId, 'X-Tip-Workflow-OIDC': oidc, 'X-Tip-Source-Visual-Sha256': sourceVisualSha256,
-    } });
-  } catch {
-    return { status: unavailable };
+  const headers = {
+    Accept: 'image/png, image/jpeg', 'Accept-Encoding': 'identity', Authorization: `Bearer ${target.token}`,
+    'X-Job-Id': target.jobId, 'X-Tip-Workflow-OIDC': oidc, 'X-Tip-Source-Visual-Sha256': sourceVisualSha256,
+  };
+  let image = await fetchExactImage(url.href, headers, request);
+  if (image.status === unavailable) {
+    await wait(retryDelayMs);
+    image = await fetchExactImage(url.href, headers, request);
   }
-  if (response.redirected || response.status !== 200) {
-    await response.body?.cancel().catch(() => {});
-    if (!response.redirected && (response.status === 408 || response.status === 429 || response.status >= 500)) return { status: unavailable };
-    return { status: response.status === 404 ? 'visual_unavailable' : rejected };
-  }
-
-  const image = await readExactImage(response);
   if (image.status) return image;
   try {
     if (createHash('sha256').update(image.bytes).digest('hex') !== sourceVisualSha256
