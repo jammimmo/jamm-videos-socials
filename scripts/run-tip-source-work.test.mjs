@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { ApiError } from '@google/genai-ngor-v8';
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -105,6 +106,68 @@ test('repeated workflow cannot call TTS without its own confirmed durable start'
     generateSpeech: () => assert.fail('Duplicate start must not call TTS'),
   });
   assert.deepEqual(result, { status: 'rejected', stage: 'start' });
+});
+
+test('one speech request distinguishes a pinned Gemini HTTP 402 from generic voice failures, including with a legacy Worker', async () => {
+  const { event, env } = fixture();
+  const providerError = status => new ApiError({ message: 'private provider response', status });
+  for (const [error, capability, reason, httpStatus] of [
+    [providerError(402), true, 'voice_payment_required', 402],
+    [providerError(402), false, 'voice_unavailable', 402],
+    [providerError(429), true, 'voice_unavailable', undefined],
+    [providerError(503), true, 'voice_unavailable', undefined],
+    [providerError('402'), true, 'voice_unavailable', undefined],
+    [Object.assign(new Error('HTTP 402'), { name: 'ApiError', status: 402 }), true, 'voice_unavailable', undefined],
+    [new Error('HTTP 402'), true, 'voice_unavailable', undefined],
+  ]) {
+    const attempts = [];
+    let requests = 0;
+    const result = await runTipSourceWork(event, { ...env, RUNNER_TEMP: tmpdir() }, {
+      verifyRuntime: async () => {},
+      updateAttempt: async (_job, action, failureReason) => {
+        attempts.push([action, failureReason]);
+        return { status: 'confirmed', ...(action === 'start' && capability && { voicePaymentReason: true }) };
+      },
+      generateSpeech: async () => { requests++; throw error; },
+    });
+    assert.equal(requests, 1);
+    assert.equal(result.reason, reason);
+    assert.equal(result.voiceHttpStatus, httpStatus);
+    assert.deepEqual(attempts, [['start', null], ['failed', reason]]);
+    assert.ok(!JSON.stringify(result).includes('private provider response'));
+  }
+});
+
+test('the actual pinned SDK reports the mocked HTTP response status, without exposing its body', async t => {
+  const { event, env } = fixture();
+  const transport = t.mock.method(globalThis, 'fetch', async () => Response.json(
+    { error: { message: 'private fixture body', status: 'FAILED_PRECONDITION' } }, { status: 402 }));
+  const calls = [];
+  const result = await runTipSourceWork(event, { ...env, RUNNER_TEMP: tmpdir() }, {
+    verifyRuntime: async () => {},
+    updateAttempt: async (_job, action, reason) => {
+      calls.push([action, reason]); return { status: 'confirmed', voicePaymentReason: true };
+    },
+  });
+  assert.equal(transport.mock.callCount(), 1);
+  assert.deepEqual(calls, [['start', null], ['failed', 'voice_payment_required']]);
+  assert.equal(result.voiceHttpStatus, 402);
+  assert.ok(!JSON.stringify(result).includes('private fixture body'));
+});
+
+test('an error at normalization cannot be classified as a Gemini payment refusal', async () => {
+  const { event, env, wav } = fixture();
+  const attempts = [];
+  const result = await runTipSourceWork(event, { ...env, RUNNER_TEMP: tmpdir() }, {
+    verifyRuntime: async () => {},
+    updateAttempt: async (_job, action, reason) => {
+      attempts.push([action, reason]); return { status: 'confirmed', voicePaymentReason: true };
+    },
+    generateSpeech: async () => wav.subarray(44),
+    normalize: async () => { throw new ApiError({ message: 'fixture', status: 402 }); },
+  });
+  assert.equal(result.voiceHttpStatus, undefined);
+  assert.deepEqual(attempts, [['start', null], ['failed', 'source_evidence_inconclusive']]);
 });
 
 test('a held speech score records its reason and does not upload or regenerate voice', async () => {

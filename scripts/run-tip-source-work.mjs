@@ -1,3 +1,4 @@
+import { ApiError } from '@google/genai-ngor-v8';
 import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
@@ -67,6 +68,7 @@ export async function runTipSourceWork(event, env, dependencies = {}) {
   if (started.status !== 'confirmed') return { status: started.status, stage: 'start' };
   let scratch;
   let failure = 'voice_unavailable';
+  let voiceHttpStatus;
   let diagnostic;
   try {
     scratch = await mkdtemp(resolve(await realpath(env.RUNNER_TEMP), 'jamm-tip-source-'));
@@ -74,9 +76,20 @@ export async function runTipSourceWork(event, env, dependencies = {}) {
     const raw = resolve(scratch, 'raw.wav');
     const normalized = resolve(scratch, 'normalized.wav');
     await writeFile(draftFile, JSON.stringify(work.source.draft), { mode: 0o600, flag: 'wx' });
-    const pcm = await (dependencies.generateSpeech ?? generateSpeechPcm)({
-      apiKey: env.GEMINI_API_KEY, profile: 'tip-v11-fr', script: work.plan.script, context: '',
-    });
+    let pcm;
+    try {
+      pcm = await (dependencies.generateSpeech ?? generateSpeechPcm)({
+        apiKey: env.GEMINI_API_KEY, profile: 'tip-v11-fr', script: work.plan.script, context: '',
+      });
+    } catch (error) {
+      // The pinned voice SDK sets ApiError.status from the HTTP response. Only
+      // expose its allowlisted number, never exception text or provider payloads.
+      if (error instanceof ApiError && error.status === 402) {
+        voiceHttpStatus = 402;
+        if (started.voicePaymentReason === true) failure = 'voice_payment_required';
+      }
+      throw error;
+    }
     await writeFile(raw, pcmToWav(pcm), { mode: 0o600, flag: 'wx' });
     failure = 'source_evidence_inconclusive';
     diagnostic = { stage: 'normalization_failed', reason: 'normalization_failed', measurementAttempts: 0 };
@@ -100,7 +113,8 @@ export async function runTipSourceWork(event, env, dependencies = {}) {
     const capsule = await captureFailureCapsule(scratch, work.sourceJob, diagnostic, env, dependencies.uploadCapsule)
       .catch(() => ({ status: 'temporarily_unavailable' }));
     await update(work.sourceJob, 'failed', failure, env).catch(() => undefined);
-    return { status: 'incomplete', reason: failure, sourceJob: work.sourceJob, ...(diagnostic && { diagnostic }), capsule };
+    return { status: 'incomplete', reason: failure, sourceJob: work.sourceJob,
+      ...(voiceHttpStatus && { voiceHttpStatus }), ...(diagnostic && { diagnostic }), capsule };
   } finally {
     if (scratch) await rm(scratch, { recursive: true, force: true });
   }
@@ -112,8 +126,8 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
     if (eventBytes.length > 32 * 1024) throw new Error();
     const event = JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(eventBytes));
     const result = await runTipSourceWork(event, process.env);
-    const { status, stage, reason, diagnostic, capsule } = result;
-    process.stdout.write(`${JSON.stringify({ status, stage, reason, diagnostic, capsule })}\n`);
+    const { status, stage, reason, voiceHttpStatus, diagnostic, capsule } = result;
+    process.stdout.write(`${JSON.stringify({ status, stage, reason, voiceHttpStatus, diagnostic, capsule })}\n`);
     if (result.status !== 'confirmed') process.exitCode = 1;
   } catch {
     process.stderr.write('V11 source work unavailable\n');
