@@ -34,6 +34,18 @@ export async function requestTipDestinationManifestOidc(jobId, attemptToken, hea
   return requestGithubOidc(tipDestinationManifestAudience(jobId, attemptToken, header), env, fetchToken);
 }
 
+export function tipSubjectCoverAudience(jobId, attemptToken, header) {
+  if (!UUID.test(jobId) || !UUID.test(attemptToken) || typeof header !== 'string'
+    || !header || header.length > 1400 || /[^\x20-\x7E]/u.test(header)) {
+    throw new Error('V11 subject cover binding is invalid');
+  }
+  return `urn:jammimmo:tip-v11:subject-cover:${sha256(JSON.stringify([jobId, attemptToken, sha256(header)]))}`;
+}
+
+export async function requestTipSubjectCoverOidc(jobId, attemptToken, header, env, fetchToken) {
+  return requestGithubOidc(tipSubjectCoverAudience(jobId, attemptToken, header), env, fetchToken);
+}
+
 export function tipNarrationAudience(jobId, attemptToken, wavSha256) {
   if (!UUID.test(jobId) || !UUID.test(attemptToken) || !SHA256.test(wavSha256)) {
     throw new Error('V11 narration audience is invalid');

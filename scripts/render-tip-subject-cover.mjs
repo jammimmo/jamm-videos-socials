@@ -7,12 +7,16 @@ import { pathToFileURL } from 'node:url';
 import { paintTipSubjectCover } from './paint-tip-subject-cover.mjs';
 
 const inputContract = 'tip-v11-subject-cover-input-v1';
+const coverContract = 'tip-v11-subject-cover-v1';
+const maxCoverBytes = 6 * 1024 * 1024;
 const sha = /^[a-f0-9]{64}$/u;
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u;
 const pngMagic = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 const hash = value => createHash('sha256').update(value).digest('hex');
 const sourceKeys = ['contract', 'job_id', 'post_id', 'title', 'source_script_sha256', 'master_sha256',
   'render_manifest_sha256', 'source_visual_sha256'];
+const receiptDigests = ['title_sha256', 'source_script_sha256', 'master_sha256', 'render_manifest_sha256',
+  'source_visual_sha256', 'source_visual_pixels_sha256', 'cover_sha256'];
 
 function validTitle(title) {
   return typeof title === 'string' && title === title.trim() && title.length <= 40 && /\p{Script=Latin}/u.test(title)
@@ -42,6 +46,32 @@ function pngDimensions(bytes) {
     if (type === 'IEND') return i === bytes.length && length === 0 ? [bytes.readUInt32BE(16), bytes.readUInt32BE(20)] : null;
   }
   return null;
+}
+
+function validCoverPng(cover) {
+  if (!Buffer.isBuffer(cover) || cover.length < 45 || cover.length > maxCoverBytes
+    || !cover.subarray(0, 8).equals(pngMagic)) return false;
+  const dimensions = pngDimensions(cover);
+  return dimensions?.[0] === 1080 && dimensions[1] === 1920;
+}
+
+export function readSealedTipSubjectCover(cover, receiptBytes) {
+  if (!validCoverPng(cover) || !Buffer.isBuffer(receiptBytes) || receiptBytes.length > 1400) return null;
+  const header = receiptBytes.toString('ascii');
+  if (!Buffer.from(header, 'ascii').equals(receiptBytes) || /[^\x20-\x7E]/u.test(header)) return null;
+  try {
+    const receipt = JSON.parse(header);
+    if (!receipt || typeof receipt !== 'object' || Object.keys(receipt).length !== receiptDigests.length + 7
+      || JSON.stringify(receipt) !== header || receipt.contract !== coverContract || receipt.mime !== 'image/png'
+      || receipt.width !== 1080 || receipt.height !== 1920 || receipt.cover_bytes !== cover.length
+      || typeof receipt.job_id !== 'string' || !uuid.test(receipt.job_id)
+      || typeof receipt.post_id !== 'string' || !uuid.test(receipt.post_id)
+      || !receiptDigests.every(key => typeof receipt[key] === 'string' && sha.test(receipt[key]))
+      || receipt.cover_sha256 !== hash(cover)) return null;
+    return { receipt, header };
+  } catch {
+    return null;
+  }
 }
 
 function jpegDimensions(bytes) {
@@ -172,17 +202,15 @@ export async function renderTipSubjectCover({ inputFile, visualFile, renderDirec
     visual: { ...binding.visual, bytes: visualBytes.toString('base64') }, logo: logo.toString('base64'),
     font: font.toString('base64'), title: spec.title,
   });
-  if (typeof png !== 'string' || png.length > 11_184_812 || typeof pixelsSha256 !== 'string' || !sha.test(pixelsSha256)
+  if (typeof png !== 'string' || png.length > Math.ceil(maxCoverBytes / 3) * 4
+    || typeof pixelsSha256 !== 'string' || !sha.test(pixelsSha256)
     || (spec.source_visual_pixels_sha256 !== undefined && pixelsSha256 !== spec.source_visual_pixels_sha256)) {
     throw new Error('Subject cover pixels do not match the approved visual');
   }
   const cover = Buffer.from(png, 'base64');
-  const dimensions = pngDimensions(cover);
-  if (!cover.subarray(0, 8).equals(pngMagic) || dimensions?.[0] !== 1080 || dimensions[1] !== 1920) {
-    throw new Error('Invalid subject cover output');
-  }
+  if (!validCoverPng(cover)) throw new Error('Invalid subject cover output');
   const receipt = {
-    contract: 'tip-v11-subject-cover-v1', job_id: spec.job_id, post_id: spec.post_id, title_sha256: binding.titleSha256,
+    contract: coverContract, job_id: spec.job_id, post_id: spec.post_id, title_sha256: binding.titleSha256,
     source_script_sha256: spec.source_script_sha256, master_sha256: spec.master_sha256,
     render_manifest_sha256: spec.render_manifest_sha256, source_visual_sha256: spec.source_visual_sha256,
     source_visual_pixels_sha256: pixelsSha256, cover_sha256: hash(cover), cover_bytes: cover.length,

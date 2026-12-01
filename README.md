@@ -102,6 +102,8 @@ TIP_COVER_BROWSER_SHA256="$browser_sha" node scripts/render-tip-subject-cover.mj
 
 Le script crée `cover.png` et `cover.json`. Conserver les octets de `cover.json` tels quels pour toute vérification de son empreinte. L’empreinte normalisée du visuel s’applique avant recadrage et ajout du titre. Elle couvre la largeur et la hauteur orientées, codées chacune en entier non signé de 32 bits big-endian, puis les pixels RGB8 sRGB opaques sur toute l’image, rangée par rangée. L’approbation du sujet et la livraison appartiennent au système appelant.
 
+Après rattachement du rapport privé du master, l’appelant peut utiliser `deliverTipSubjectCover` avec un transport explicite. Il fournit soit le SHA-256 de sortie approuvé par le job, soit le transport OIDC du run GitHub qui atteste le reçu exact. Le script de rendu s’arrête à l’écriture des deux fichiers locaux.
+
 ```bash
 TIP_COVER_TEST_BROWSER="$browser_path" TIP_COVER_BROWSER_SHA256="$browser_sha" \
   node --test scripts/render-tip-subject-cover.test.mjs

@@ -5,7 +5,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { deflateSync } from 'node:zlib';
+import { deliverTipSubjectCover } from './deliver-tip-subject-cover.mjs';
 import { readTipSubjectVisual, renderTipSubjectCover, validateTipSubjectCoverInput, verifyTipSubjectCoverSource } from './render-tip-subject-cover.mjs';
+import { TIP_DELIVERY_ORIGIN } from './tip-v11-reviewed-narration.mjs';
 
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const w = 512, h = 400, job = '11111111-1111-4111-8111-111111111111';
@@ -86,7 +88,7 @@ test('animated, truncated, unsupported and unbounded visual inputs are rejected'
   assert.throws(() => readTipSubjectVisual(oversized), /Expected a bounded still/);
 });
 
-test('offline subject cover repeatability, metadata-independent RGB identity and exact receipt', { timeout: 120_000 }, async () => {
+test('offline subject cover repeatability, metadata-independent RGB identity and exact receipt', { timeout: 120_000 }, async t => {
   const browserExecutable = process.env.TIP_COVER_TEST_BROWSER;
   const browserSha256 = process.env.TIP_COVER_BROWSER_SHA256;
   assert.ok(browserExecutable && browserSha256, 'Set TIP_COVER_TEST_BROWSER and TIP_COVER_BROWSER_SHA256 to the provisioned browser before running this parity fixture');
@@ -122,6 +124,53 @@ test('offline subject cover repeatability, metadata-independent RGB identity and
     await writeFile(files.inputFile, JSON.stringify({ ...local.spec, source_visual_sha256: hash(changedMetadata),
       source_visual_pixels_sha256: '0'.repeat(64) }));
     await assert.rejects(renderTipSubjectCover(files), /pixels do not match/);
+    const attempt = '33333333-3333-4333-8333-333333333333';
+    const env = { TIP_JOB_ID: job, TIP_CALLBACK_TOKEN: 'f'.repeat(64),
+      TIP_UPLOAD_URL: `${TIP_DELIVERY_ORIGIN}/api/tour/upload?attempt=${attempt}`,
+      ACTIONS_ID_TOKEN_REQUEST_URL: 'https://fixture.actions.githubusercontent.com/test', ACTIONS_ID_TOKEN_REQUEST_TOKEN: 'fake' };
+    const acknowledgment = { ok: true, jobId: job, postId: post, sha256: first.receipt.cover_sha256, stored: true };
+
+    await t.test('hosted receipt binds exact bytes and retries on loss using the same OIDC', async () => {
+      const posts = [], delays = [], audiences = [];
+      const status = await deliverTipSubjectCover(first, env, {
+        fetchToken: async url => {
+          audiences.push(url.searchParams.get('audience'));
+          return Response.json({ value: 'fake.signed.token' });
+        },
+        request: async (url, options) => {
+          posts.push([url.href, options.headers, options.body]);
+          assert.equal(options.redirect, 'manual');
+          if (posts.length === 1) throw new Error('lost reply');
+          return Response.json(acknowledgment);
+        },
+        sleep: async delay => { delays.push(delay); },
+      });
+      assert.equal(status, 'stored');
+      assert.deepEqual(audiences, [`urn:jammimmo:tip-v11:subject-cover:${hash(JSON.stringify([job, attempt, hash(first.receiptBytes)]))}`]);
+      assert.deepEqual(delays, [250]);
+      assert.equal(posts.length, 2);
+      assert.deepEqual(posts[0], posts[1]);
+      assert.equal(posts[0][0], `${env.TIP_UPLOAD_URL}&action=tip-v11-cover`);
+      assert.equal(posts[0][1]['X-Tip-Cover-Receipt'], first.receiptBytes.toString());
+      assert.equal(posts[0][1]['X-Tip-Workflow-OIDC'], 'fake.signed.token');
+      assert.deepEqual(posts[0][2], first.cover);
+    });
+
+    await t.test('preapproved delivery requires an exact digest and exact stored acknowledgment', async () => {
+      const approved = { ...first, approvedCoverSha256: first.receipt.cover_sha256 };
+      let sent = 0;
+      const transport = { request: async () => { sent++; return Response.json(acknowledgment); } };
+      assert.equal(await deliverTipSubjectCover(first, env, transport), 'rejected');
+      assert.equal(await deliverTipSubjectCover({ ...approved, approvedCoverSha256: '0'.repeat(64) }, env, transport), 'rejected');
+      assert.equal(await deliverTipSubjectCover({ ...approved, receiptBytes: Buffer.concat([first.receiptBytes, Buffer.from('\n')]) }, env, transport), 'rejected');
+      assert.equal(sent, 0);
+      assert.equal(await deliverTipSubjectCover(approved, env, { request: async (_url, { headers }) => {
+        assert.equal(headers['X-Tip-Workflow-OIDC'], undefined);
+        return Response.json({ ...acknowledgment, postId: job });
+      } }), 'rejected');
+      assert.equal(await deliverTipSubjectCover(approved, env, transport), 'stored');
+      assert.equal(sent, 1);
+    });
   } finally {
     await rm(shared, { recursive: true, force: true });
   }
