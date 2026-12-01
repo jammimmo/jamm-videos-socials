@@ -66,13 +66,13 @@ export async function deliverTipV11Report(report, env, request = fetch, { requir
 
 /** A subject cover is a separate result, never a prerequisite for the master. */
 export async function deliverTipV11ReportWithCover(report, env, {
-  request = fetch, fetchToken = fetch, requireEditorialPreflight = false, masterSha, spec, renderDirectory,
+  request = fetch, fetchToken = fetch, requireEditorialPreflight = false, masterSha, coverInput, renderDirectory,
 } = {}) {
   if (!await deliverTipV11Report(report, env, request, { requireEditorialPreflight })) {
     return { reportStored: false, cover: 'not_attempted' };
   }
   try {
-    const cover = await deliverOptionalTipSubjectCover({ report, masterSha, spec }, env, { request, fetchToken, renderDirectory });
+    const cover = await deliverOptionalTipSubjectCover({ report, masterSha, coverInput }, env, { request, fetchToken, renderDirectory });
     return { reportStored: true, cover };
   } catch {
     return { reportStored: true, cover: 'failed' };

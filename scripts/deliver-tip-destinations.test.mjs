@@ -217,10 +217,10 @@ test('native delivery confirms the master before variants and the exact private 
     const phases = [];
     const result = await deliverTipDestinationAttempt({ master, sha: sha256, duration: 61,
       report: stop === 'invalid' ? Buffer.from('{}') : report, prepared }, env, {
-      ...(stop === 'cover_without_runtime' && { coverSpec: { id: `tip-${jobId}`, template: 'tip-v11-fr', title: 'Dakar test',
-        sourceScriptSha256: 'a'.repeat(64), adviceCover: { postId: jobId, approval: {
+      ...(stop === 'cover_without_runtime' && { coverInput: { jobId, postId: jobId, rendererSha: env.GITHUB_SHA,
+        attemptSha256: sha(attempt), title: 'Dakar test', sourceScriptSha256: 'a'.repeat(64), approval: {
           contract: 'tip-v11-subject-cover-input-v1', sourceVisualSha256: 'b'.repeat(64), sourceVisualPixelsSha256: 'c'.repeat(64),
-        } } } }),
+        } } }),
       beforeMaster: async () => { phases.push('marked'); },
       fetchToken: async (url) => {
         const audience = url.searchParams.get('audience');

@@ -12,7 +12,6 @@ import { deliverTipSubjectCover } from './deliver-tip-subject-cover.mjs';
 import { deliverTipV11ReportWithCover } from './deliver-tip-v11-report.mjs';
 import { provisionTipSubjectVisual } from './provision-tip-subject-visual.mjs';
 import { readTipSubjectVisual, renderTipSubjectCover, validateTipSubjectCoverInput, verifyTipSubjectCoverSource } from './render-tip-subject-cover.mjs';
-import { TIP_V11_TEMPLATE } from './tip-v11-contract.mjs';
 import { buildTipV11RenderManifest, collectTipV11StaticFiles } from './tip-v11-render-manifest.mjs';
 import { TIP_DELIVERY_ORIGIN } from './tip-v11-reviewed-narration.mjs';
 
@@ -281,14 +280,14 @@ test('offline subject cover repeatability, metadata-independent RGB identity and
       const assetFile = join(assetRoot, local.spec.source_visual_sha256);
       const approval = { contract: local.spec.contract, sourceVisualSha256: local.spec.source_visual_sha256,
         sourceVisualPixelsSha256: pixelsSha, coverSha256: first.receipt.cover_sha256 };
-      const tipSpec = { id: `tip-${job}`, template: TIP_V11_TEMPLATE, title: local.spec.title,
-        sourceScriptSha256: local.spec.source_script_sha256, adviceCover: { postId: post, approval } };
       const runEnv = { ...env, TIP_CALLBACK_URL: `${TIP_DELIVERY_ORIGIN}/api/tour/callback?attempt=${attempt}`,
         GITHUB_SHA: 'a'.repeat(40), GITHUB_RUN_ID: '42', GITHUB_RUN_ATTEMPT: '1', TIP_COVER_ASSET_DIRECTORY: assetRoot,
         TIP_COVER_BROWSER_EXECUTABLE: browserExecutable, TIP_COVER_BROWSER_SHA256: browserSha256 };
-      const specFile = join(shared, 'dispatch.json');
-      await writeFile(specFile, JSON.stringify(tipSpec));
-      runEnv.TIP_SPEC_FILE = specFile;
+      const coverInput = { jobId: job, postId: post, rendererSha: runEnv.GITHUB_SHA, attemptSha256: hash(attempt),
+        title: local.spec.title, sourceScriptSha256: local.spec.source_script_sha256, approval };
+      const inputFile = join(shared, 'dispatch-cover.json');
+      await writeFile(inputFile, JSON.stringify(coverInput));
+      runEnv.TIP_COVER_INPUT_FILE = inputFile;
       const observed = [];
       const postReport = async (url, options) => {
         observed.push(url.searchParams.get('action'));
@@ -314,9 +313,15 @@ test('offline subject cover repeatability, metadata-independent RGB identity and
         { reportStored: true, cover: 'proof_rejected' });
       assert.deepEqual(await deliverTipV11ReportWithCover(report, runEnv, { ...opts, request: async () => new Response(null, { status: 409 }) }),
         { reportStored: false, cover: 'not_attempted' });
-      assert.deepEqual(await deliverTipV11ReportWithCover(report, runEnv, { ...opts, spec: {} }), { reportStored: true, cover: 'not_requested' });
+      assert.deepEqual(await deliverTipV11ReportWithCover(report, runEnv, { ...opts, coverInput: null }),
+        { reportStored: true, cover: 'not_requested' });
+      for (const scope of [{ rendererSha: 'b'.repeat(40) }, { attemptSha256: '0'.repeat(64) }, { jobId: post }]) {
+        assert.deepEqual(await deliverTipV11ReportWithCover(report, runEnv, { ...opts, coverInput: { ...coverInput, ...scope } }),
+          { reportStored: true, cover: 'input_rejected' });
+      }
       assert.deepEqual(await deliverTipV11ReportWithCover(report, runEnv, opts), { reportStored: true, cover: 'stored' });
       assert.deepEqual(observed, ['tip-v11-report', 'tip-v11-report', 'tip-v11-report', 'tip-v11-report', 'tip-v11-report',
+        'tip-v11-report', 'tip-v11-report', 'tip-v11-report',
         'tip-v11-report', 'tip-v11-cover']);
 
       await reportTest.test('a valid pin uses prepared Remotion Chromium only when no absolute override is set', async () => {
@@ -329,7 +334,7 @@ test('offline subject cover repeatability, metadata-independent RGB identity and
         process.chdir(fixture);
         try {
           const withoutOverride = { ...runEnv, TIP_COVER_BROWSER_EXECUTABLE: '' };
-          assert.deepEqual(await deliverTipV11ReportWithCover(report, withoutOverride, { ...opts, spec: {} }),
+          assert.deepEqual(await deliverTipV11ReportWithCover(report, withoutOverride, { ...opts, coverInput: null }),
             { reportStored: true, cover: 'not_requested' });
           assert.deepEqual(await deliverTipV11ReportWithCover(report, { ...withoutOverride, TIP_COVER_BROWSER_SHA256: 'bad-pin' }, opts),
             { reportStored: true, cover: 'runner_unavailable' });
@@ -354,7 +359,7 @@ test('offline subject cover repeatability, metadata-independent RGB identity and
         const sourceDigest = approval.sourceVisualSha256;
         const sourceAudience = `urn:jammimmo:tip-v11:subject-cover-source:${hash(JSON.stringify([job, attempt, sourceDigest]))}`;
         const { coverSha256: _unused, ...hostedApproval } = approval;
-        const hostedSpec = { ...tipSpec, adviceCover: { postId: post, approval: hostedApproval } };
+        const hostedInput = { ...coverInput, approval: hostedApproval };
         const goodImage = (body = local.visual, headers = {}) => new Response(body, { headers: {
           'Content-Type': 'image/png', 'Content-Length': String(local.visual.length), ...headers,
         } });
@@ -380,9 +385,9 @@ test('offline subject cover repeatability, metadata-independent RGB identity and
         for (const [name, result, outcome, reads = 1] of outcomes) {
           const phases = [];
           const attempts = [];
-          const spec = name === 'wrong_pixels' ? { ...hostedSpec, adviceCover: { postId: post,
-            approval: { ...hostedApproval, sourceVisualPixelsSha256: '0'.repeat(64) } } } : hostedSpec;
-          const delivered = await deliverTipV11ReportWithCover(report, privateEnv, { ...opts, spec,
+          const input = name === 'wrong_pixels' ? { ...hostedInput,
+            approval: { ...hostedApproval, sourceVisualPixelsSha256: '0'.repeat(64) } } : hostedInput;
+          const delivered = await deliverTipV11ReportWithCover(report, privateEnv, { ...opts, coverInput: input,
             fetchToken: async url => {
               const audience = url.searchParams.get('audience');
               phases.push(audience === sourceAudience ? 'source_identity' : 'cover_identity');

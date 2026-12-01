@@ -19,7 +19,7 @@ const destinationRenderBudget = 10 * 60 * 1000;
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 
 export async function deliverTipDestinationAttempt({ master, sha, duration, report, prepared }, env, {
-  request = fetch, fetchToken = fetch, beforeMaster, coverSpec, renderDirectory,
+  request = fetch, fetchToken = fetch, beforeMaster, coverInput, renderDirectory,
 } = {}) {
   if (!readTipDeliveryTarget(env) || !prepared || !Buffer.isBuffer(master) || digest(master) !== sha
     || !Number.isSafeInteger(duration) || duration < 61 || duration > 90 || typeof beforeMaster !== 'function') return 'invalid';
@@ -47,7 +47,7 @@ export async function deliverTipDestinationAttempt({ master, sha, duration, repo
   const result = await deliverPreparedTipDestinations(prepared, env, { request, fetchToken });
   if (result.status !== 'confirmed') return 'destination_unconfirmed';
   const outcome = await deliverTipV11ReportWithCover(report, env, {
-    request, fetchToken, requireEditorialPreflight: true, masterSha: sha, spec: coverSpec, renderDirectory,
+    request, fetchToken, requireEditorialPreflight: true, masterSha: sha, coverInput, renderDirectory,
   });
   logOptionalTipCover(outcome.cover);
   return outcome.reportStored ? 'confirmed' : 'report_unconfirmed';
@@ -104,7 +104,7 @@ async function main(env) {
     const pending = join(env.RUNNER_TEMP, `tip-delivery-${env.GITHUB_RUN_ID}-${env.GITHUB_RUN_ATTEMPT}`);
     return await deliverTipDestinationAttempt({ master, sha, duration: media.durationHeader, report, prepared }, env, {
       beforeMaster: () => writeFile(pending, 'pending\n', { flag: 'wx', mode: 0o600 }),
-      coverSpec: spec, renderDirectory: join(root, 'out', 'batch'),
+      renderDirectory: join(root, 'out', 'batch'),
     });
   } finally {
     await rm(scratch, { recursive: true, force: true });

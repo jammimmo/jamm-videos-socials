@@ -6,8 +6,9 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deflateSync } from 'node:zlib';
 import { deliverTipV11ReportWithCover } from './deliver-tip-v11-report.mjs';
+import { materializeTipCoverInput } from './materialize-tip-cover-input.mjs';
 import { readSealedTipSubjectCover } from './render-tip-subject-cover.mjs';
-import { TIP_V11_TEMPLATE } from './tip-v11-contract.mjs';
+import { TIP_V11_BRAND, TIP_V11_SLOGAN } from './tip-v11-contract.mjs';
 import { buildTipV11RenderManifest, collectTipV11StaticFiles } from './tip-v11-render-manifest.mjs';
 import { TIP_DELIVERY_ORIGIN } from './tip-v11-reviewed-narration.mjs';
 
@@ -18,6 +19,14 @@ const postId = '00000000-0000-4000-8000-000000000032';
 const attempt = '00000000-0000-4000-8000-000000000033';
 const callbackToken = 'f'.repeat(64);
 const tokenUrl = 'https://fixture.actions.githubusercontent.com/oidc';
+const sentences = [
+  'Cette illustration abstraite est destinée à une recette hors ligne.',
+  'Prenez le temps de vérifier comment les deux couleurs se rejoignent au centre de l’image.',
+  'Notez les zones les plus claires pour retrouver la même composition après le recadrage.',
+  'Examinez ensuite la taille du texte dans le cadre réservé au titre de la couverture.',
+  'Comparez les résultats sur les deux machines à partir des mêmes données de test.',
+];
+const spoken = sentences.join(' ');
 
 function pngChunk(type, bytes) {
   const data = Buffer.concat([Buffer.from(type), bytes]);
@@ -61,10 +70,9 @@ async function buildFixtureReport(scratch, root) {
   const media = Buffer.from('000000186674797069736f6d0000020069736f6d6d703432', 'hex');
   const master = `${stem}.mp4`;
   await writeFile(master, media, { mode: 0o600 });
-  const spoken = 'Cette illustration abstraite est destinée à une recette hors ligne.';
   const sourceScriptSha256 = hash(spoken);
   const manifest = await buildTipV11RenderManifest({ inventory: await collectTipV11StaticFiles(root),
-    plan: { title, script: spoken, body: [spoken], segments: [], assistantEnabled: false, visualTopic: 'general' },
+    plan: { title, script: spoken, body: sentences, segments: [], assistantEnabled: false, visualTopic: 'general' },
     sourceScriptSha256, voiceSource: 'provider', raw: master, normalized: master, mix: master,
     alignment: master, props: master, mp4: master });
   const manifestBytes = Buffer.from(JSON.stringify(manifest));
@@ -101,13 +109,20 @@ export async function runOfflineTipCoverParity({ browserExecutable, browserSha25
       ['absentApproval', 'not_requested', 0],
     ]) {
       const expectedPixels = scenario === 'pixelMismatch' ? '0'.repeat(64) : approval.sourceVisualPixelsSha256;
-      const spec = { id: `tip-${jobId}`, title, template: TIP_V11_TEMPLATE, sourceScriptSha256: fixture.sourceScriptSha256,
-        ...(scenario !== 'absentApproval' && { adviceCover: { postId, approval: { ...approval, sourceVisualPixelsSha256: expectedPixels } } }) };
+      const coverRequest = materializeTipCoverInput({
+        contract: 'jamm-tip-render-v2', job: { id: jobId, postId, hookId: attempt, family: 'advice', creativeTier: 'proven' },
+        content: { title, scriptFr: spoken, voice: 'Algenib', caption: 'Recette hors ligne', hashtags: [] },
+        delivery: { uploadUrl: env.TIP_UPLOAD_URL, callbackUrl: env.TIP_CALLBACK_URL, callbackToken },
+        evidence: { brandContract: TIP_V11_BRAND, campaignSignature: TIP_V11_SLOGAN, mediaStorageMode: 'job_owned_v1',
+          ...(scenario !== 'absentApproval' && { adviceCover: { ...approval, sourceVisualPixelsSha256: expectedPixels } }) },
+      }, { jobId, rendererSha: sourceSha });
+      assert.equal(coverRequest.status, scenario === 'absentApproval' ? 'not_requested' : 'prepared');
+      if (coverRequest.input) assert.equal(coverRequest.input.sourceScriptSha256, fixture.sourceScriptSha256);
       const audiences = [];
       const phases = [];
       const sourceReads = [];
       const got = await deliverTipV11ReportWithCover(fixture.report, env, {
-        masterSha: fixture.masterSha, spec, renderDirectory: scratch,
+        masterSha: fixture.masterSha, coverInput: coverRequest.input ?? null, renderDirectory: scratch,
         fetchToken: async (url, options) => {
           assert.equal(url.origin + url.pathname, tokenUrl);
           assert.equal(options.headers.Authorization, 'Bearer fixture');

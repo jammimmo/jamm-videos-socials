@@ -37,6 +37,11 @@ jobs:
             --spec dispatched-tip.json \
             --env "${GITHUB_ENV}"
 
+      - name: Prepare optional private cover input
+        if: env.TIP_REQUIRED_RENDER_ATTESTATION == '1'
+        continue-on-error: true
+        run: node scripts/materialize-tip-cover-input.mjs
+
       - name: Install dependencies
         run: npm ci
 

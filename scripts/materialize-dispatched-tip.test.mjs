@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { materializeDispatchedTip as materialize, TIP_DESTINATION_MEDIA_CONTRACT } from './materialize-dispatched-tip.mjs';
+import { materializeTipCoverInput, stageTipCoverInput } from './materialize-tip-cover-input.mjs';
 import { tipV11SpokenScript } from './generate-gemini-voiceover.mjs';
 import { renderTipV11, tipV11NarrationTempo } from './render-tip-v11.mjs';
 import { tipV11Effects } from './tip-v11-effects.mjs';
@@ -189,19 +190,46 @@ function v11Payload() {
   return data;
 }
 
-test('optional cover copies exact immutable approval into private V11 spec without accepting a locator', () => {
+test('cover-only workflow input preserves the exact private V11 render spec and rejects other scopes', async t => {
   const candidate = v11Payload();
   const approval = { contract: 'tip-v11-subject-cover-input-v1', sourceVisualSha256: 'a'.repeat(64),
     sourceVisualPixelsSha256: 'b'.repeat(64), coverSha256: 'c'.repeat(64) };
-  assert.equal(Object.hasOwn(materialize(candidate).spec, 'adviceCover'), false);
+  const rendererSha = 'd'.repeat(40);
+  const options = { jobId: id, rendererSha };
+  const legacySpec = JSON.stringify(materialize(candidate).spec);
+  assert.deepEqual(materializeTipCoverInput(candidate, options), { status: 'not_requested' });
   candidate.evidence.adviceCover = approval;
-  assert.equal(materialize(candidate).spec.adviceCover, null);
+  assert.equal(JSON.stringify(materialize(candidate).spec), legacySpec);
+  assert.deepEqual(materializeTipCoverInput(candidate, options), { status: 'input_rejected' });
   candidate.evidence.mediaStorageMode = 'job_owned_v1';
-  assert.deepEqual(materialize(candidate).spec.adviceCover, { approval, postId: candidate.job.postId });
+  const result = materializeTipCoverInput(candidate, options);
+  assert.deepEqual(result, { status: 'prepared', input: {
+    approval, jobId: id, postId: candidate.job.postId.toLowerCase(), title: candidate.content.title, rendererSha,
+    attemptSha256: createHash('sha256').update(attempt).digest('hex'),
+    sourceScriptSha256: createHash('sha256').update(candidate.content.scriptFr).digest('hex'),
+  } });
+  for (const override of [{ jobId: attempt }, { rendererSha: '' }]) {
+    assert.deepEqual(materializeTipCoverInput(candidate, { ...options, ...override }), { status: 'input_rejected' });
+  }
+  const workflowScratch = mkdtempSync(join(tmpdir(), 'tip-cover-input-test-'));
+  t.after(() => rmSync(workflowScratch, { recursive: true, force: true }));
+  const eventFile = join(workflowScratch, 'event.json');
+  const envFile = join(workflowScratch, 'env');
+  writeFileSync(eventFile, JSON.stringify({ client_payload: candidate }));
+  const workflowEnv = { GITHUB_EVENT_PATH: eventFile, GITHUB_ENV: envFile, RUNNER_TEMP: workflowScratch,
+    TIP_JOB_ID: id, GITHUB_SHA: rendererSha };
+  assert.equal(await stageTipCoverInput(workflowEnv), 'prepared');
+  const [line] = readFileSync(envFile, 'utf8').trim().split('\n');
+  assert.match(line, /^TIP_COVER_INPUT_FILE=/u);
+  const coverFile = line.slice('TIP_COVER_INPUT_FILE='.length);
+  assert.equal(statSync(coverFile).mode & 0o777, 0o600);
+  assert.deepEqual(JSON.parse(readFileSync(coverFile)), result.input);
+
   for (const invalid of [{ ...approval, visualFile: '/var/private.png' }, { ...approval, url: 'https://example.invalid/image.png' },
     { ...approval, sourceVisualSha256: '../other' }, { ...approval, sourceVisualPixelsSha256: null }]) {
     candidate.evidence.adviceCover = invalid;
-    assert.equal(materialize(candidate).spec.adviceCover, null);
+    assert.deepEqual(materializeTipCoverInput(candidate, options), { status: 'input_rejected' });
+    assert.equal(JSON.stringify(materialize(candidate).spec), legacySpec);
     assert.ok(materialize(candidate).strictDelivery);
   }
 });

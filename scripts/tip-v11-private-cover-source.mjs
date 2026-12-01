@@ -4,7 +4,7 @@ import { isAbsolute, join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { MAX_TIP_SUBJECT_VISUAL_BYTES, readTipSubjectVisual } from './render-tip-subject-cover.mjs';
 import { TIP_DELIVERY_ORIGIN } from './tip-v11-reviewed-narration.mjs';
-import { requestTipSubjectCoverSourceOidc, TipWorkflowOidcUnavailableError } from './tip-v11-workflow-oidc.mjs';
+import { requestTipSubjectCoverSourceOidc, TipCoverOidcUnavailableError } from './tip-v11-cover-oidc.mjs';
 
 const unavailable = 'visual_temporarily_unavailable';
 const rejected = 'visual_rejected';
@@ -84,7 +84,7 @@ export async function stagePrivateTipCoverSource(target, sourceVisualSha256, env
   try {
     oidc = await requestTipSubjectCoverSourceOidc(target.jobId, attempt, sourceVisualSha256, env, fetchToken);
   } catch (error) {
-    return { status: error instanceof TipWorkflowOidcUnavailableError ? unavailable : rejected };
+    return { status: error instanceof TipCoverOidcUnavailableError ? unavailable : rejected };
   }
   url.searchParams.set('action', 'tip-v11-cover-source');
   const headers = {

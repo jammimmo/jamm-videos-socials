@@ -4,10 +4,9 @@ import { fileURLToPath } from 'node:url';
 import { deliverTipSubjectCover } from './deliver-tip-subject-cover.mjs';
 import { readTipDeliveryTarget } from './deliver-tip-video.mjs';
 import { readTipCoverFile, renderTipSubjectCoverFromSpec } from './render-tip-subject-cover.mjs';
-import { TIP_V11_TEMPLATE } from './tip-v11-contract.mjs';
 import { stagePrivateTipCoverSource } from './tip-v11-private-cover-source.mjs';
 import { renderEvidence } from './tip-v11-render-evidence.mjs';
-import { parseTipSubjectCoverApproval, TIP_SUBJECT_COVER_INPUT } from './tip-v11-subject-cover-input.mjs';
+import { parseTipCoverDispatchInput, TIP_SUBJECT_COVER_INPUT } from './tip-v11-subject-cover-input.mjs';
 
 const batch = fileURLToPath(new URL('../out/batch', import.meta.url));
 const sha = /^[a-f0-9]{64}$/u;
@@ -27,22 +26,25 @@ export async function resolvePreparedTipCoverBrowser(override, expectedSha) {
 }
 
 /** Runs only after the shared private report delivery acknowledges the master. */
-export async function deliverOptionalTipSubjectCover({ report, masterSha, spec }, env, {
+export async function deliverOptionalTipSubjectCover({ report, masterSha, coverInput }, env, {
   request, fetchToken, renderDirectory = batch,
 } = {}) {
-  if (spec === undefined) {
-    if (!env.TIP_SPEC_FILE) return 'not_requested';
+  if (coverInput === undefined) {
+    if (!env.TIP_COVER_INPUT_FILE) return 'not_requested';
     try {
-      spec = JSON.parse(await readTipCoverFile(env.TIP_SPEC_FILE, 32 * 1024));
+      coverInput = JSON.parse(await readTipCoverFile(env.TIP_COVER_INPUT_FILE, 4096));
     } catch {
       return 'input_unavailable';
     }
   }
-  if (!spec || !Object.hasOwn(spec, 'adviceCover')) return 'not_requested';
+  if (coverInput === null) return 'not_requested';
   const target = readTipDeliveryTarget(env);
-  const approval = parseTipSubjectCoverApproval(spec.adviceCover?.approval);
-  if (!target || !approval || spec.template !== TIP_V11_TEMPLATE || spec.id !== `tip-${target.jobId}`) return 'input_rejected';
-  if (new URL(env.TIP_CALLBACK_URL).searchParams.get('attempt') !== target.url.searchParams.get('attempt')) return 'input_rejected';
+  if (!target) return 'input_rejected';
+  const attempt = target.url.searchParams.get('attempt');
+  if (new URL(env.TIP_CALLBACK_URL).searchParams.get('attempt') !== attempt) return 'input_rejected';
+  const input = parseTipCoverDispatchInput(coverInput, { jobId: target.jobId, attempt, rendererSha: env.GITHUB_SHA });
+  if (!input) return 'input_rejected';
+  const { approval, postId, sourceScriptSha256, title } = input;
 
   // The report, exact local manifest and master must corroborate each other.
   let audit;
@@ -87,8 +89,8 @@ export async function deliverOptionalTipSubjectCover({ report, masterSha, spec }
     let rendered;
     try {
       rendered = await renderTipSubjectCoverFromSpec({ spec: {
-        contract: TIP_SUBJECT_COVER_INPUT, job_id: target.jobId, post_id: spec.adviceCover.postId,
-        title: spec.title, source_script_sha256: spec.sourceScriptSha256, master_sha256: masterSha,
+        contract: TIP_SUBJECT_COVER_INPUT, job_id: target.jobId, post_id: postId,
+        title, source_script_sha256: sourceScriptSha256, master_sha256: masterSha,
         render_manifest_sha256: audit.render_manifest_sha256, source_visual_sha256: approval.sourceVisualSha256,
         source_visual_pixels_sha256: approval.sourceVisualPixelsSha256,
       }, visualFile, renderDirectory, browserExecutable, browserSha256 });
