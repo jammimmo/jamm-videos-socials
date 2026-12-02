@@ -25,6 +25,31 @@ def make_wav(data):
     return buffer.getvalue()
 
 
+def editorial_tail_fixture(plan, pcm):
+    """Record the 360 ms initial row, 80 ms overhang and 565000 ppm trace shape."""
+    from align_tip_v11 import align, audible_windows
+    segments = plan['segments']
+    scene = next(i for i, part in enumerate(segments) if part['id'] == 'takeaway')
+    start = sum(len(tokens(part['text'])) for part in segments[:scene])
+    length = len(tokens(segments[scene]['text']))
+    full = [(word['word'], word['start'], word['end'], .95) for word in speech(segments)]
+    original = full[start:start + length]
+    full[start + 4] = ('autre', *full[start + 4][1:])
+    word, a, b, probability = full[start + 7]
+    group = [word, 'ce', 'matin', 'durant', 'la', 'visite']
+    full[start + 7:start + 8] = [(token, a + (b - a) * i / len(group), a + (b - a) * (i + 1) / len(group), probability)
+                               for i, token in enumerate(group)]
+    alignment = align(segments, [dict(word=word, start=a, end=b) for word, a, b, _ in full],
+                      len(pcm) / (2 * SAMPLE_RATE), list(audible_windows(pcm, SAMPLE_RATE)), defer_domain=True)
+    part = alignment['segments'][scene]
+    first, last = (round(part[key] * SAMPLE_RATE) for key in ('start', 'end'))
+    tail_index = start + length + len(group) - 2
+    full[tail_index] = (original[-1][0], (last - 6720) / SAMPLE_RATE, (last + 1920) / SAMPLE_RATE, .565)
+    focused = [(word, a - first / SAMPLE_RATE, b - first / SAMPLE_RATE, probability)
+               for word, a, b, probability in original]
+    return full, focused, alignment, tail_index, first, last
+
+
 class SourceScoringTest(unittest.TestCase):
     data = struct.pack('<h', 800) * (70 * SAMPLE_RATE)
     wav = make_wav(data)
@@ -215,6 +240,66 @@ class SourceScoringTest(unittest.TestCase):
         read = Mock(return_value=focused)
         self.assertEqual(self.run_source(both, window=read)['status'], 'inconclusive')
         read.assert_not_called()
+
+    def test_uncertain_final_row_cannot_widen_its_exact_editorial_crop(self):
+        text = 'Comparez les trajets vers votre quartier et gardez des notes précises pour choisir le logement selon vos besoins.'
+        self.plan = {**self.plan, 'segments': [{**s, 'text': text} if s['id'] == 'takeaway' else s for s in SEGMENTS]}
+        full, focused, alignment, tail_index, first, last = editorial_tail_fixture(self.plan, self.data)
+        def read_fixed_crop(path):
+            self.assertEqual(path.read_bytes(), make_wav(self.data[2 * first:2 * last]))
+            return focused
+
+        # Freeze scene ownership for this test, as in the recorded inspection.
+        # A recognition timestamp cannot move the samples sent to the second pass.
+        with patch('score_tip_source.align_with_missing_speech_window',
+                   side_effect=lambda _align, rows, *_args: (alignment, rows)):
+            read = Mock(side_effect=read_fixed_crop)
+            result = self.run_source(full, window=read, inspection_nonce='e' * 32)
+            read.assert_called_once()
+            self.assertEqual((result['status'], result['contract']), ('matched', 'tip-v11-fr-source-speech-v3'))
+            self.assertEqual([call['stage'] for call in result['recognizer_diagnostics']], ['full_audio', 'audit_editorial'])
+            row = next(item for item in result['segments'] if item['segment'] == 'takeaway')
+            proof = row['measurement']
+            self.assertEqual((proof['method'], proof['start_sample'], proof['end_sample']),
+                             ('source_editorial_exact_scene_tail_v2', first, last))
+            self.assertEqual(row['observed_words'], [word[0] for word in focused])
+            self.assertEqual(proof['full_observed_words'].count(None), 1)
+            self.assertIsNone(proof['full_observed_words'][-1])
+            self.assertEqual(proof['full_rows'][-1], ['besoins', last - 6720, last + 1920, 565_000])
+            self.assertEqual(proof['full_raw_timed_rows_sha256'],
+                             sha256(json.dumps(proof['full_rows'], ensure_ascii=False, separators=(',', ':')).encode()))
+
+            word, a, b, _ = full[tail_index]
+            for variant in [(word, a, (last + 1921) / SAMPLE_RATE, .565),
+                            (word, (last - 1920) / SAMPLE_RATE, b, .565),
+                            (word, a, b, .6), ('jamais', a, b, .565), ('quatre', a, b, .565),
+                            ('Dakar', a, b, .565), ('deux besoins', a, b, .565), ('besoins+', a, b, .565)]:
+                with self.subTest(variant=variant):
+                    changed = [*full[:tail_index], variant, *full[tail_index + 1:]]
+                    held = self.run_source(changed, window=Mock(return_value=focused))
+                    self.assertEqual(held['status'], 'inconclusive')
+                    self.assertNotIn('audit_editorial', {call['stage'] for call in held['recognizer_diagnostics']})
+
+            twice = list(full)
+            text, a, _, confidence = twice[tail_index - 1]
+            twice[tail_index - 1] = (text, a, b, confidence)
+            held = self.run_source(twice, window=Mock(return_value=focused))
+            self.assertEqual(held['status'], 'inconclusive')
+            self.assertNotIn('audit_editorial', {call['stage'] for call in held['recognizer_diagnostics']})
+
+            wrong = [('loin', *focused[0][1:]), *focused[1:]]
+            held = self.run_source(full, window=Mock(return_value=wrong))
+            self.assertEqual(held['status'], 'inconclusive')
+            self.assertEqual(held['recognizer_diagnostics'][-1]['stage'], 'audit_editorial')
+
+        def covered(_align, rows, _duration, _sound, recognize):
+            recognize(0, 1)
+            return alignment, rows
+
+        with patch('score_tip_source.align_with_missing_speech_window', side_effect=covered):
+            held = self.run_source(full, window=Mock(return_value=[]))
+        self.assertEqual(held['status'], 'inconclusive')
+        self.assertEqual([call['stage'] for call in held['recognizer_diagnostics']], ['full_audio', 'alignment_coverage'])
 
     @unittest.skipUnless(find_spec('faster_whisper') and find_spec('onnxruntime'), 'requires packaged Silero runtime')
     def test_packaged_vad_rejects_silence_noise_click_and_sustained_tone(self):

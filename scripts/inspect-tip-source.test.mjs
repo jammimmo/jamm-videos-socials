@@ -262,6 +262,13 @@ test('public projection keeps signed measurements and strips private data at all
   Object.assign(socials, {status: 'matched', method: 'ordinary_untimed_words_scored_as_edits_v1',
     observedCount: 13, expectedCount: 13, editCount: 1, nullCount: 1, uncertainPositions: [1], protectedMatch: true});
   assert.deepEqual(projectInspection(e, identity).scenes.find(s => s.id === 'socials'), socials);
+  const takeaway = e.scenes.find(s => s.id === 'takeaway');
+  Object.assign(takeaway, { status: 'matched', method: 'source_editorial_exact_scene_tail_v2',
+    full_rows: [['PRIVATE', 0, 1, 565000]] });
+  const publicTakeaway = projectInspection(e, identity).scenes.find(s => s.id === 'takeaway');
+  assert.equal(publicTakeaway.method, takeaway.method);
+  assert.equal(publicTakeaway.full_rows, undefined);
+  assert.ok(!JSON.stringify(publicTakeaway).includes('PRIVATE'));
 });
 test('invalid bindings, enum, sample, digest, scene identity and row shapes fail closed', () => {
   for (const change of [
