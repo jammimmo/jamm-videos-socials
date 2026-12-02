@@ -1,6 +1,9 @@
 import './remotion.config';
 import { Config } from '@remotion/cli/config';
+import { RenderInternals } from '@remotion/renderer';
 
+// Use the same affinity and CPU quota checks as the pinned Remotion CLI.
+Config.setConcurrency(Math.min(3, RenderInternals.resolveConcurrency('100%')));
 Config.setAudioBitrate('128k');
 
 Config.overrideFfmpegCommand(({ type, args }) => {
