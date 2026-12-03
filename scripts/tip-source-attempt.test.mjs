@@ -22,6 +22,36 @@ test('starts only the exact acknowledged attempt, including unordered JSON recei
   assert.deepEqual(result, { status: 'confirmed', sourceJob });
 });
 
+test('only the exact start receipt can negotiate payment failure reporting', async () => {
+  for (const [header, matching, negotiated] of [
+    ['gemini-http-402-v1', true, true], ['gemini-http-402-v2', true, false],
+    ['gemini-http-402-v1,other', true, false], ['gemini-http-402-v1', false, false],
+  ]) {
+    const request = async url => url.hostname === 'fixture.actions.githubusercontent.com'
+      ? Response.json({ value: 'fixture.signed.jwt' })
+      : Response.json({ started: true, sourceJob: matching ? sourceJob : { ...sourceJob, attempt: 2 } },
+        { headers: { 'X-Jamm-Advice-Voice-Errors': header } });
+    const result = await updateTipSourceAttempt(sourceJob, 'start', null, env, request);
+    assert.equal(result.status, matching ? 'confirmed' : 'rejected');
+    assert.equal(result.voicePaymentReason === true, negotiated);
+  }
+});
+
+test('the negotiated payment failure is bound to the original exact attempt and signed body', async () => {
+  let audience;
+  const result = await updateTipSourceAttempt(sourceJob, 'failed', 'voice_payment_required', env, async (url, options) => {
+    if (url.hostname === 'fixture.actions.githubusercontent.com') {
+      audience = url.searchParams.get('audience');
+      return Response.json({ value: 'fixture.signed.jwt' });
+    }
+    assert.equal(options.redirect, 'manual');
+    assert.deepEqual(JSON.parse(options.body), { sourceJob, action: 'failed', reason: 'voice_payment_required' });
+    assert.equal(audience, `urn:jammimmo:tip-v11:machine-source-attempt:${createHash('sha256').update(options.body).digest('hex')}`);
+    return Response.json({ failed: true, sourceJob }, { headers: { 'X-Jamm-Advice-Voice-Errors': 'gemini-http-402-v1' } });
+  });
+  assert.deepEqual(result, { status: 'confirmed', sourceJob });
+});
+
 test('lost start response is not retried and stale or unrelated receipts cannot authorize synthesis', async () => {
   for (const response of [
     () => { throw new Error('lost response'); },

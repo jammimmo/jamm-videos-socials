@@ -141,11 +141,44 @@ def phone_gap_allows_remeasurement(segments, words, failure):
 
 EDITORIAL_IDS = ('hook', 'step1', 'step2', 'step3', 'takeaway')
 EDITORIAL_METHOD = 'source_editorial_exact_scene_v1'
+EDITORIAL_TAIL_METHOD = 'source_editorial_exact_scene_tail_v2'
+EDITORIAL_TAIL_OVERRUN_SAMPLES = 1920
 EDITORIAL_NAMES = POINT_PROTECTED_NAMES | {'com', 'dakar', 'senegal'}
 
 
 def editorial_protected(words):
     return [w for w in words if w is not None and (w in EDITORIAL_NAMES or protected_speech([w]))]
+
+
+def editorial_tail_rows(identity, inside, full, first, last, source_samples):
+    """Prove that one uncertain ordinary final row stayed charged to this scene."""
+    if not inside or not 1 <= len(inside) <= len(full) <= 128 or full.count(None) != 1 or full[-1] is not None:
+        return None
+    rows = []
+    reconstructed = []
+    previous_start = first
+    for index, (text, start, end, probability) in enumerate(inside):
+        start_sample, end_sample = (round(value * SAMPLE_RATE) for value in (start, end))
+        confidence = math.floor(probability * 1_000_000)
+        words = normalized_words(identity, text)
+        confident = probability >= MIN_WORD_PROBABILITY
+        if (not 2 <= len(text.encode('utf-16-le', 'surrogatepass')) <= 600 or '+' in text or not words
+            or not previous_start <= start_sample < end_sample <= source_samples or start_sample >= last
+            or not 0 <= confidence <= 1_000_000 or confident != (confidence >= 600_000)):
+            return None
+        if index == len(inside) - 1:
+            if (not last < end_sample <= last + EDITORIAL_TAIL_OVERRUN_SAMPLES
+                or start_sample + end_sample >= 2 * last or confident
+                or len(words) != 1 or not words[0].isalpha() or editorial_protected(words)):
+                return None
+            reconstructed.append(None)
+        else:
+            if end_sample > last or not confident:
+                return None
+            reconstructed.extend(words)
+        rows.append([text, start_sample, end_sample, confidence])
+        previous_start = start_sample
+    return rows if reconstructed == full else None
 
 
 def confirm_editorial_scene(parts, results, recognized, raw, report, directory, recognize, inspection):
@@ -173,15 +206,28 @@ def confirm_editorial_scene(parts, results, recognized, raw, report, directory, 
     if not (0 <= first < last <= len(raw) // 2 and .65 * SAMPLE_RATE <= last - first <= 20 * SAMPLE_RATE):
         return False
     inside = [r for r in recognized if r[1] < part['end'] and r[2] > part['start']]
-    original = []
-    for text, start, end, probability in inside:
-        tokens_here = normalized_words(identity, text)
-        if (not part['start'] <= start < end <= part['end'] or not tokens_here or '+' in text
-            or (probability < MIN_WORD_PROBABILITY and editorial_protected(tokens_here))):
+    tail = None
+    if any(start < part['start'] or end > part['end'] for _, start, end, _ in inside):
+        if any(call['stage'] == 'alignment_coverage' for call in calls):
             return False
-        original.extend(tokens_here if probability >= MIN_WORD_PROBABILITY else [None] * len(tokens_here))
-    if original != full:
-        return False
+        tail = editorial_tail_rows(identity, inside, full, first, last, len(raw) // 2)
+        if tail is None:
+            return False
+        try:
+            timed_rows_proof = sha256(json.dumps(tail, ensure_ascii=False, separators=(',', ':')).encode())
+        except UnicodeEncodeError:
+            return False
+    else:
+        original = []
+        for text, start, end, probability in inside:
+            tokens_here = normalized_words(identity, text)
+            if (not part['start'] <= start < end <= part['end'] or not tokens_here or '+' in text
+                or (probability < MIN_WORD_PROBABILITY and editorial_protected(tokens_here))):
+                return False
+            original.extend(tokens_here if probability >= MIN_WORD_PROBABILITY else [None] * len(tokens_here))
+        if original != full:
+            return False
+        timed_rows_proof = timed_rows_digest(inside)
 
     clip = raw[2 * first:2 * last]
     path = directory / 'source-editorial-scene.wav'
@@ -207,10 +253,14 @@ def confirm_editorial_scene(parts, results, recognized, raw, report, directory, 
     if (actual != expected or any(len(text) > 300 or not normalized_words(identity, text) or '+' in text for text, *_ in focused)
         or not supported_anchor_rows(timed, list(audible_windows(clip, SAMPLE_RATE)), (last - first) / SAMPLE_RATE)):
         return False
-    row.update(status='matched', observed_words=actual, observed_token_count=len(actual), observed_sha256=sha256(' '.join(actual).encode()),
-               measurement={'method': EDITORIAL_METHOD, 'full_observed_words': full, 'start_sample': first, 'end_sample': last,
-                            'decoded_pcm_sha256': report['decoded_pcm_sha256'], 'pcm_sha256': sha256(clip),
-                            'full_raw_timed_rows_sha256': timed_rows_digest(inside), 'focused_rows': sample_rows})
+    measurement = {'method': EDITORIAL_TAIL_METHOD if tail is not None else EDITORIAL_METHOD,
+                   'full_observed_words': full, 'start_sample': first, 'end_sample': last,
+                   'decoded_pcm_sha256': report['decoded_pcm_sha256'], 'pcm_sha256': sha256(clip),
+                   'full_raw_timed_rows_sha256': timed_rows_proof, 'focused_rows': sample_rows}
+    if tail is not None:
+        measurement['full_rows'] = tail
+    row.update(status='matched', observed_words=actual, observed_token_count=len(actual),
+               observed_sha256=sha256(' '.join(actual).encode()), measurement=measurement)
     if inspection is not None:
         inspection.editorial_focus(identity, confirmed=True)
     return True

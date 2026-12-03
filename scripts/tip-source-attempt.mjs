@@ -3,7 +3,7 @@ import { requestTipSourceAttemptOidc } from './tip-v11-workflow-oidc.mjs';
 import { validSourceJob } from './qualify-tip-source.mjs';
 
 const endpoint = new URL('/api/social/advice/source-attempt', TIP_DELIVERY_ORIGIN);
-const reasons = ['voice_unavailable', 'source_evidence_inconclusive', 'source_delivery_unconfirmed'];
+const reasons = ['voice_payment_required', 'voice_unavailable', 'source_evidence_inconclusive', 'source_delivery_unconfirmed'];
 
 /** A lost start acknowledgement never authorizes an extra voice request. */
 export async function updateTipSourceAttempt(sourceJob, action, reason, env, request = fetch) {
@@ -45,7 +45,10 @@ export async function updateTipSourceAttempt(sourceJob, action, reason, env, req
     if (!result || Object.keys(result).length !== 2 || result[flag] !== true
       || !validSourceJob(result.sourceJob) || result.sourceJob.id !== identity.id
       || result.sourceJob.claimToken !== identity.claimToken || result.sourceJob.attempt !== identity.attempt) return { status: 'rejected' };
-    return { status: 'confirmed', sourceJob: identity };
+    // Older Workers return the same receipt without this optional capability.
+    const voicePaymentReason = action === 'start'
+      && response.headers.get('X-Jamm-Advice-Voice-Errors') === 'gemini-http-402-v1';
+    return { status: 'confirmed', sourceJob: identity, ...(voicePaymentReason && { voicePaymentReason: true }) };
   } catch {
     return { status: 'temporarily_unavailable' };
   }

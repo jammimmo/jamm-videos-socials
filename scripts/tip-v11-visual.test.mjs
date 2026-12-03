@@ -1,14 +1,41 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { fitTipV11Caption, GeneralScene } from '../src/compositions/TipV11Fr.tsx';
 import { CAPTION_GEOMETRY_MASK, captionSampleFrames, containsBounds, pixelBounds, tipV11CaptionMask, tipV11Layout } from '../src/compositions/tip-v11-caption-geometry.ts';
 import { summarizeCaptionGeometry } from './tip-v11-caption-geometry.mjs';
 import { renderTipV11Destinations } from './render-tip-v11-destinations.mjs';
+
+test('V11 render config uses all available capacity up to three workers', () => {
+  for (const [affinity, quota, expected] of [[1, 8, 1], [2, 2, 2], [8, 2, 2], [8, 8, 3]]) {
+    const actual = execFileSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', `
+      import childProcess from 'node:child_process';
+      import { createRequire, syncBuiltinESMExports } from 'node:module';
+      import os from 'node:os';
+
+      os.availableParallelism = () => Number(process.argv[1]);
+      const execSync = childProcess.execSync;
+      childProcess.execSync = (command, ...args) => command === 'nproc'
+        ? Buffer.from(process.argv[2]) : execSync(command, ...args);
+      syncBuiltinESMExports();
+
+      const require = createRequire(import.meta.url);
+      require('./remotion.tip-v11.config.ts');
+      const { BrowserSafeApis } = require('@remotion/renderer/client');
+      const option = BrowserSafeApis.options.concurrencyOption.getValue({ commandLine: {} });
+      process.stdout.write(JSON.stringify(option));
+    `, String(affinity), String(quota)], {
+      cwd: fileURLToPath(new URL('../', import.meta.url)), encoding: 'utf8', timeout: 10_000,
+    });
+    assert.deepEqual(JSON.parse(actual), { source: 'config', value: expected }, `affinity=${affinity}, quota=${quota}`);
+  }
+});
 
 test('V11 shows the full advice heading, including the end of a long sentence', () => {
   const text = 'Mandatez un agent immobilier local de confiance pour visiter les biens et évaluer leur état.';
