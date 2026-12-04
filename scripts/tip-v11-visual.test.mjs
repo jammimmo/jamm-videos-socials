@@ -171,15 +171,19 @@ test('the approved title selects a distinct photographed subject or a native ill
 test('the set visit, desk and route advance with scene time and preserve separate evidence', async () => {
   const {GeneralScene, EditorialBackdrop} = await import('../src/compositions/TipEditorial.tsx');
   const {adviceArtDirection} = await import('../src/compositions/advice-art-direction.mjs');
+  function findPhoto(element) {
+    if (!React.isValidElement(element)) return undefined;
+    return element.props.src ? element.props : React.Children.toArray(element.props.children).map(findPhoto).find(Boolean);
+  }
   for (const [title, marker] of [['3 détails à vérifier avant de louer', 'SUR LE TERRAIN'],
     ['Acheter à distance en toute sécurité', 'LE DOSSIER'], ['Parking rare à Dakar', 'LE PLAN']]) {
     const segment = {id:'step1', start:1, end:5, text:'Identifiez le bien avant la visite.'};
     const direction = adviceArtDirection(title);
     const sceneAt = time => renderToStaticMarkup(React.createElement(GeneralScene, {title, segment, time}));
-    const backdropAt = time => renderToStaticMarkup(React.createElement(EditorialBackdrop, {direction, segment, time}));
+    const photoAt = time => findPhoto(EditorialBackdrop({direction, segment, time}));
     assert.ok(sceneAt(2).includes(marker) && sceneAt(2).includes(segment.text));
     assert.notEqual(sceneAt(1.1), sceneAt(2));
-    assert.notEqual(backdropAt(1.1), backdropAt(2));
-    assert.ok(backdropAt(2).includes(direction.photo + '.jpg'));
+    assert.notEqual(photoAt(1.1).style.transform, photoAt(2).style.transform);
+    assert.ok(photoAt(2).src.endsWith(direction.photo + '.jpg'));
   }
 });
