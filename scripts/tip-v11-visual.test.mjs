@@ -154,6 +154,7 @@ test('the approved title selects a distinct photographed subject or a native ill
   const cases = [
     ['3 détails à vérifier avant de louer','terrain','terrain'],
     ['Acheter à distance en toute sécurité','dossier','dossier'],
+    ['Tester la fibre avant de louer','terrain',undefined],
     ['À Dakar, où garerez-vous la voiture ?', 'plan','parking'],
     ['Terrain déclassé : qui peut vendre ?', 'plan', 'terrain-declasse'],
     ['Chantier : 3 pièces avant de payer', 'dossier', 'chantier-tranche-a-distance'],

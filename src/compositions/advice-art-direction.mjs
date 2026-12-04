@@ -22,7 +22,10 @@ export function adviceArtDirection(title) {
   }
   if (parking.test(subject)) return {family: 'plan', photo: 'parking'};
   if (/\b(?:a distance|diaspora)\b/u.test(subject) && remoteBuyer.test(subject)) return {family: 'dossier', photo: 'dossier'};
-  if (/\b(?:avant de louer|appartement a dakar|lumiere naturelle|visite d.appartement)\b/u.test(subject) && !paperwork.test(subject)) {
+  const apartmentVisit = /^(?:3|trois) details a verifier avant de louer[.!?]?$/u.test(subject)
+    || /\b(?:lumiere naturelle|luminosite|visite d.appartement)\b/u.test(subject)
+    || /\bappartement a dakar\b/u.test(subject) && /\b(?:visite|visiter|louer)\b/u.test(subject);
+  if (apartmentVisit && !paperwork.test(subject)) {
     return {family: 'terrain', photo: 'terrain'};
   }
   if (paperwork.test(subject)) return {family: 'dossier'};
