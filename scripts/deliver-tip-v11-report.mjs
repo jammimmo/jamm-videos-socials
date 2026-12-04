@@ -1,6 +1,7 @@
 import { closeSync, fstatSync, openSync, readSync } from 'node:fs';
 import { setTimeout as wait } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
+import { deliverOptionalTipSubjectCover } from './optional-tip-subject-cover.mjs';
 
 const ORIGIN = 'https://jammimmo-estate-flow.jammimmo221admin.workers.dev';
 const UUID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
@@ -63,10 +64,31 @@ export async function deliverTipV11Report(report, env, request = fetch, { requir
   }
 }
 
+/** A subject cover is a separate result, never a prerequisite for the master. */
+export async function deliverTipV11ReportWithCover(report, env, {
+  request = fetch, fetchToken = fetch, requireEditorialPreflight = false, masterSha, coverInput, renderDirectory,
+} = {}) {
+  if (!await deliverTipV11Report(report, env, request, { requireEditorialPreflight })) {
+    return { reportStored: false, cover: 'not_attempted' };
+  }
+  try {
+    const cover = await deliverOptionalTipSubjectCover({ report, masterSha, coverInput }, env, { request, fetchToken, renderDirectory });
+    return { reportStored: true, cover };
+  } catch {
+    return { reportStored: true, cover: 'failed' };
+  }
+}
+
+export function logOptionalTipCover(outcome) {
+  if (outcome !== 'not_requested' && outcome !== 'not_attempted') process.stdout.write(`V11 subject cover ${outcome}\n`);
+}
+
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   let stored = false;
   try {
-    stored = await deliverTipV11Report(readReport(process.argv[2]), process.env);
+    const outcome = await deliverTipV11ReportWithCover(readReport(process.argv[2]), process.env, { masterSha: process.argv[3] });
+    stored = outcome.reportStored;
+    logOptionalTipCover(outcome.cover);
   } catch {
     // The MP4 already reached the Worker. This optional delivery must stay soft.
   }

@@ -4,7 +4,8 @@ import { createReadStream } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ensureBrowser } from '@remotion/renderer';
-import { compareTipRunnerParity } from './compare-tip-runner-parity.mjs';
+import { APPROVED_PARITY_BROWSER_SHA256, compareTipRunnerParity, TIP_RUNNER_PARITY_SCHEMA } from './compare-tip-runner-parity.mjs';
+import { runOfflineTipCoverParity } from './offline-tip-cover-parity.mjs';
 import { assertTipSourceRuntime, expectedTipRuntime } from './tip-runtime.mjs';
 
 const [fixtureLog, output, sourceSha, ffmpeg, ffprobe] = process.argv.slice(2);
@@ -31,9 +32,12 @@ const browser = await ensureBrowser({
   onBrowserDownload() { throw new Error('The locked Remotion Chromium was not prepared'); },
 });
 if (browser.type !== 'local-puppeteer-browser') throw new Error('Expected Remotion’s bundled Chromium');
+const chromiumSha256 = await digest(browser.path);
+if (chromiumSha256 !== APPROVED_PARITY_BROWSER_SHA256) throw new Error('Expected the approved Linux Chromium for cover parity');
+const subjectCover = await runOfflineTipCoverParity({ browserExecutable: browser.path, browserSha256: chromiumSha256, sourceSha });
 
 const receipt = {
-  schema: 'jamm-tip-runner-parity-v4',
+  schema: TIP_RUNNER_PARITY_SCHEMA,
   sourceSha,
   lockSha256: await digest(join(root, 'package-lock.json')),
   toolchain: {
@@ -46,10 +50,10 @@ const receipt = {
     remotion: JSON.parse(await readFile(join(root, 'node_modules/remotion/package.json'), 'utf8')).version,
     ffmpegSha256: await digest(ffmpeg),
     ffprobeSha256: await digest(ffprobe),
-    chromiumSha256: await digest(browser.path),
+    chromiumSha256,
     speechRuntimeSha256: (await assertTipSourceRuntime((await expectedTipRuntime()).sha256)).sha256,
   },
-  fixture,
+  fixture: { ...fixture, subjectCover },
 };
 compareTipRunnerParity(sourceSha, receipt, receipt);
 await writeFile(output, `${JSON.stringify(receipt, null, 2)}\n`, { flag: 'wx' });

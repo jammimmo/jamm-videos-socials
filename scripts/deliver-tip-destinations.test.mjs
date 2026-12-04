@@ -213,10 +213,14 @@ test('native delivery confirms the master before variants and the exact private 
     narration_wav_sha256: manifest.narration_wav_sha256, mix_wav_sha256: manifest.mix_wav_sha256,
   }));
   const prepared = prepareTipDestinations({ ...input, masterSha256: sha256 }, env);
-  for (const stop of ['invalid', 'master', 'instagram', 'report', 'no_preflight', 'manual_review', 'none']) {
+  for (const stop of ['invalid', 'master', 'instagram', 'report', 'no_preflight', 'manual_review', 'cover_without_runtime', 'none']) {
     const phases = [];
     const result = await deliverTipDestinationAttempt({ master, sha: sha256, duration: 61,
       report: stop === 'invalid' ? Buffer.from('{}') : report, prepared }, env, {
+      ...(stop === 'cover_without_runtime' && { coverInput: { jobId, postId: jobId, rendererSha: env.GITHUB_SHA,
+        attemptSha256: sha(attempt), title: 'Dakar test', sourceScriptSha256: 'a'.repeat(64), approval: {
+          contract: 'tip-v11-subject-cover-input-v1', sourceVisualSha256: 'b'.repeat(64), sourceVisualPixelsSha256: 'c'.repeat(64),
+        } } }),
       beforeMaster: async () => { phases.push('marked'); },
       fetchToken: async (url) => {
         const audience = url.searchParams.get('audience');
@@ -256,6 +260,7 @@ test('native delivery confirms the master before variants and the exact private 
       report: { result: 'report_unconfirmed', phases: completed },
       no_preflight: { result: 'report_unconfirmed', phases: completed },
       manual_review: { result: 'report_unconfirmed', phases: completed },
+      cover_without_runtime: { result: 'confirmed', phases: completed },
       none: { result: 'confirmed', phases: completed },
     }[stop]);
   }
