@@ -192,7 +192,7 @@ export const TipV11Fr: React.FC<TipV11FrProps> = ({
       if (water) scene = water;
       else {
         backdrop = <EditorialBackdrop direction={adviceArtDirection(title)} segment={active} time={visualTime}/>;
-        scene = <GeneralScene title={title} segment={active} time={visualTime}/>;
+        scene = <GeneralScene title={title} segment={active} time={visualTime} caption={caption?.text}/>;
       }
     }
   }

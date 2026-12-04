@@ -32,8 +32,13 @@ const symbols: Record<string,string> = {
   sound:'M12 47h17l17-18v44L29 57H12z M56 35q17 17 0 34 M66 23q30 29 0 58',
   gauge:'M15 74a40 40 0 1 1 72 0z M52 57l17-24 M27 47l6 2 M51 25v7 M71 67l6 3',
 };
-function topicDetail(text: string) {
-  const match = details.find(([pattern]) => pattern.test(text));
+function topicDetail(text: string, caption?: string) {
+  if (/référence|adresse exacte/iu.test(caption ?? '') && /identifi|référence|adresse|bien/iu.test(text)) {
+    return {label:'Référence du bien', symbol:'record'};
+  }
+  // Prefer the subject the narrator introduces first (e.g. identifying a property before paying).
+  const match = details.map(detail => ({detail, at:text.search(detail[0])})).filter(item => item.at >= 0)
+    .sort((a,b) => a.at - b.at)[0]?.detail;
   if (match) return {label:match[1], symbol:match[2]};
   const clause = text.split(/[,;:]/u).map(value => value.trim()).find(value => value.length > 2 && value.length <= 60);
   return {label:clause?.replace(/[.!?]$/u,'') ?? '', symbol:'record'};
@@ -58,7 +63,14 @@ export function EditorialBackdrop({direction, segment, time}: {
       clipPath:'polygon(0 8%,100% 0,100% 100%,0 100%)'}}/>}
     {asset && <div style={{position:'absolute', top:photoTop, left:0, right:0, bottom:0, overflow:'hidden',
       clipPath: family === 'plan' ? 'polygon(0 11%,100% 0,100% 100%,0 100%)' : undefined}}>
-      <Img src={staticFile(asset)} style={{width:'100%', height:'100%', objectFit:'cover', objectPosition:family === 'plan' ? '50% 62%' : '50% 50%', transform:camera}}/>
+      {photo === 'parking' && !opening
+        ? <div style={{position:'absolute',width:'100%',aspectRatio:'2 / 3',bottom:0,transform:camera,transformOrigin:'50% 65%'}}>
+          <Img src={staticFile(asset)} style={{display:'block',width:'100%',height:'100%'}}/>
+          <svg viewBox="0 0 1024 1536" style={{position:'absolute',inset:0,width:'100%',height:'100%'}} aria-hidden="true">
+            <ParkingRoute progress={ease((time - segment.start) / Math.min(2,Math.max(.4,segment.end - segment.start)))}/>
+          </svg>
+        </div>
+        : <Img src={staticFile(asset)} style={{width:'100%', height:'100%', objectFit:'cover', objectPosition:family === 'plan' ? '50% 62%' : '50% 50%', transform:camera}}/>}
       <AbsoluteFill style={{background: terrainCover
         ? 'linear-gradient(180deg,#2462c1 0%,transparent 13%,transparent 23%,#174ca2eb 37%,#15469a 62%)'
         : family === 'plan' ? 'linear-gradient(0deg,#1755bc7a,transparent 45%)'
@@ -69,7 +81,21 @@ export function EditorialBackdrop({direction, segment, time}: {
   </AbsoluteFill>;
 }
 
-function Route({progress, parking, parcel}: {progress: number; parking: boolean; parcel: boolean}) {
+// Coordinates are in the approved 1024 × 1536 parking photograph. The line descends
+// the ramp, rounds the column and ends on the painted bay. Both marks move with the camera.
+function ParkingRoute({progress}: {progress: number}) {
+  const path = 'M704 594 Q778 680 849 798 T841 929 L708 993 Q677 1010 624 986 L404 912';
+  return <g fill="none" strokeLinecap="round" strokeLinejoin="round">
+    <path d={path} pathLength="1" stroke={ink} strokeWidth="15" strokeDasharray={`${progress} 2`}/>
+    <path d={path} pathLength="1" stroke={accent} strokeWidth="8" strokeDasharray={`${progress} 2`}/>
+    <g opacity={ease((progress - .74) * 5)}>
+      <circle cx="404" cy="912" r="34" fill={accent} stroke={ink} strokeWidth="4"/>
+      <text x="404" y="929" fill={ink} textAnchor="middle" fontFamily="Poppins" fontWeight="800" fontSize="46">P</text>
+    </g>
+  </g>;
+}
+
+function Route({progress, parcel}: {progress: number; parcel: boolean}) {
   if (parcel) return <svg viewBox="0 0 620 450" width="100%" height="100%" aria-hidden="true">
     <path d="M58 244 356 81 540 223 251 395Z" fill={cream} fillOpacity=".55" stroke={ink} strokeWidth="4"/>
     <path d="M58 244 356 81 540 223 251 395Z" fill="none" stroke={accent} strokeWidth="12"
@@ -80,20 +106,19 @@ function Route({progress, parking, parcel}: {progress: number; parking: boolean;
   const route = 'M64 373 L223 293 Q252 281 273 243 L323 160 Q343 127 376 117 L503 78';
   const x = 503, y = 78;
   return <svg viewBox="0 0 620 450" width="100%" height="100%" aria-hidden="true">
-    {!parking && <g fill="none" stroke="#a4c6ea" strokeWidth="9" opacity=".85">
+    <g fill="none" stroke="#a4c6ea" strokeWidth="9" opacity=".85">
       <path d="M4 310 180 243 247 132 554 37 M23 430 367 281 424 173 618 115 M6 112 390 405 M136 3 602 382"/>
-    </g>}
+    </g>
     <path d={route} fill="none" stroke={ink} strokeWidth="20" strokeLinejoin="round" strokeLinecap="round" pathLength="1" strokeDasharray={`${progress} 2`}/>
     <path d={route} fill="none" stroke={accent} strokeWidth="11" strokeLinejoin="round" strokeLinecap="round" pathLength="1" strokeDasharray={`${progress} 2`}/>
     <g opacity={ease((progress - .67) * 4)}><circle cx={x} cy={y} r="44" fill={accent} stroke={ink} strokeWidth="4"/>
-    {parking ? <text x={x} y={y + 20} textAnchor="middle" fontFamily="Poppins" fontWeight="800" fontSize="59" fill={ink}>P</text>
-      : <circle cx={x} cy={y} r="13" fill={ink}/>}</g>
+    <circle cx={x} cy={y} r="13" fill={ink}/></g>
   </svg>;
 }
 
-function FieldNote({text, progress, dossier}: {text: string; progress: number; dossier: boolean}) {
+function FieldNote({text, caption, progress, dossier}: {text: string; caption?: string; progress: number; dossier: boolean}) {
   const p = ease(progress * 2);
-  const {label, symbol} = topicDetail(text);
+  const {label, symbol} = topicDetail(text, caption);
   return <div style={{width:590, maxWidth:'100%', background:cream, color:ink, padding:'30px 42px 37px',
     borderBottom:`8px solid ${accent}`, transform:`translateY(${28 * (1 - p)}px) rotate(${dossier ? -4 - (1 - p) * 6 : -1}deg)`}}>
     <svg width="94" height="85" viewBox="0 0 100 95" aria-hidden="true">
@@ -105,7 +130,7 @@ function FieldNote({text, progress, dossier}: {text: string; progress: number; d
   </div>;
 }
 
-export function GeneralScene({title, segment, time}: {title: string; segment: TipV11Segment; time: number}) {
+export function GeneralScene({title, segment, time, caption}: {title: string; segment: TipV11Segment; time: number; caption?: string}) {
   const {family, photo} = adviceArtDirection(title);
   const opening = isOpening(segment.id);
   const step = steps[segment.id];
@@ -126,15 +151,15 @@ export function GeneralScene({title, segment, time}: {title: string; segment: Ti
       <div data-fit-region="tip-heading" style={{fontSize:size,fontWeight:800,lineHeight:1.09,letterSpacing:-1.7,
         overflowWrap:'anywhere',textWrap:'balance'}}>{heading}</div>
     </div>
-    {(!opening || !hasPhoto) && <div style={{position:'absolute',top:830,left:family === 'terrain' ? 105 : 100,
+    {photo !== 'parking' && (!opening || !hasPhoto) && <div style={{position:'absolute',top:830,left:family === 'terrain' ? 105 : 100,
       width:700,height:440,display:'flex',alignItems:'center'}}>
-      {family === 'plan' ? <Route progress={progress} parking={photo === 'parking'} parcel={/terrain|bornage|parcelle/iu.test(title)}/>
+      {family === 'plan' ? <Route progress={progress} parcel={/terrain|bornage|parcelle/iu.test(title)}/>
         : family === 'terrain' && hasPhoto
         ? <svg viewBox="0 0 700 440" width="100%" height="100%" aria-hidden="true">
             <path d={step % 2 === 0 ? 'M120 285V85H355' : 'M140 280V100H390'} fill="none" stroke={accent} strokeWidth="9"
               strokeLinecap="square" pathLength="1" strokeDasharray={`${progress} 2`}/>
           </svg>
-        : <FieldNote text={opening ? title : segment.text} progress={progress} dossier={family === 'dossier'}/>}
+        : <FieldNote text={opening ? title : segment.text} caption={caption} progress={progress} dossier={family === 'dossier'}/>}
     </div>}
   </>;
 }

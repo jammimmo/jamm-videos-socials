@@ -183,8 +183,29 @@ test('the set visit, desk and route advance with scene time and preserve separat
     const sceneAt = time => renderToStaticMarkup(React.createElement(GeneralScene, {title, segment, time}));
     const photoAt = time => findPhoto(EditorialBackdrop({direction, segment, time}));
     assert.ok(sceneAt(2).includes(marker) && sceneAt(2).includes(segment.text));
-    assert.notEqual(sceneAt(1.1), sceneAt(2));
-    assert.notEqual(photoAt(1.1).style.transform, photoAt(2).style.transform);
+    if (direction.photo === 'parking') {
+      const backdrop = EditorialBackdrop({direction, segment, time:2});
+      const pictureLayer = React.Children.toArray(backdrop.props.children).find(child => findPhoto(child));
+      const camera = React.Children.toArray(pictureLayer.props.children)[0];
+      const [photo, overlay] = React.Children.toArray(camera.props.children);
+      assert.ok(photo.props.src.endsWith('/parking.jpg'));
+      assert.equal(overlay.props.viewBox, '0 0 1024 1536');
+      const route = overlay.props.children;
+      assert.ok(renderToStaticMarkup(route).includes('cy="912"'));
+      assert.ok(camera.props.style.transform.includes('translate'));
+    } else {
+      assert.notEqual(sceneAt(1.1), sceneAt(2));
+      assert.notEqual(photoAt(1.1).style.transform, photoAt(2).style.transform);
+    }
     assert.ok(photoAt(2).src.endsWith(direction.photo + '.jpg'));
   }
+});
+
+test('the dossier highlights the identification requested in this cue before a later reference to payment', () => {
+  const scene = renderToStaticMarkup(React.createElement(GeneralScene, {
+    title:'Acheter à distance en toute sécurité', segment:{id:'step1',start:0,end:4,text:'Identifiez le bien avant de verser un acompte.'},
+    time:2, caption:'Retrouvez la référence exacte sur le dossier transmis.',
+  }));
+  assert.ok(scene.includes('Référence du bien'));
+  assert.ok(!scene.includes('Montant'));
 });
