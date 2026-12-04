@@ -148,3 +148,79 @@ test('caption geometry checks each card and text region before aggregating bound
     ] }, directory)).status, 'inconclusive');
   });
 });
+
+test('the approved title selects a distinct photographed subject or a native illustration', async () => {
+  const {adviceArtDirection, editorialPhotos} = await import('../src/compositions/advice-art-direction.mjs');
+  const cases = [
+    ['3 détails à vérifier avant de louer','terrain','terrain'],
+    ['Acheter à distance en toute sécurité','dossier','dossier'],
+    ['Tester la fibre avant de louer','terrain',undefined],
+    ['À Dakar, où garerez-vous la voiture ?', 'plan','parking'],
+    ['Terrain déclassé : qui peut vendre ?', 'plan', 'terrain-declasse'],
+    ['Chantier : 3 pièces avant de payer', 'dossier', 'chantier-tranche-a-distance'],
+    ['Que couvre la commission d’agence ?', 'dossier', undefined],
+    ['Combien dure vraiment votre trajet ?', 'plan', undefined],
+  ];
+  for (const [title, family, photo] of cases) {
+    assert.equal(adviceArtDirection(title).family, family);
+    assert.equal(adviceArtDirection(title).photo, photo);
+  }
+  assert.equal(new Set(editorialPhotos).size, editorialPhotos.length);
+  assert.ok(editorialPhotos.length >= 3);
+});
+
+test('the set visit, desk and route advance with scene time and preserve separate evidence', async () => {
+  const {GeneralScene, EditorialBackdrop} = await import('../src/compositions/TipEditorial.tsx');
+  const {adviceArtDirection} = await import('../src/compositions/advice-art-direction.mjs');
+  function findPhoto(element) {
+    if (!React.isValidElement(element)) return undefined;
+    return element.props.src ? element.props : React.Children.toArray(element.props.children).map(findPhoto).find(Boolean);
+  }
+  for (const [title, marker] of [['3 détails à vérifier avant de louer', 'SUR LE TERRAIN'],
+    ['Acheter à distance en toute sécurité', 'LE DOSSIER'], ['Parking rare à Dakar', 'LE PLAN']]) {
+    const segment = {id:'step1', start:1, end:5, text:'Identifiez le bien avant la visite.'};
+    const direction = adviceArtDirection(title);
+    const sceneAt = time => renderToStaticMarkup(React.createElement(GeneralScene, {title, segment, time}));
+    const photoAt = time => findPhoto(EditorialBackdrop({direction, segment, time}));
+    assert.ok(sceneAt(2).includes(marker) && sceneAt(2).includes(segment.text));
+    if (['parking', 'terrain'].includes(direction.photo)) {
+      const backdrop = EditorialBackdrop({direction, segment, time:2});
+      const pictureLayer = React.Children.toArray(backdrop.props.children).find(child => findPhoto(child));
+      const camera = React.Children.toArray(pictureLayer.props.children)[0];
+      const [photo, overlay] = React.Children.toArray(camera.props.children);
+      assert.ok(photo.props.src.endsWith(direction.photo + '.jpg'));
+      assert.equal(overlay.props.viewBox, '0 0 1024 1536');
+      const route = overlay.props.children;
+      assert.ok(renderToStaticMarkup(route).includes(direction.photo === 'parking' ? 'cy="912"' : 'cy="494"'));
+      assert.ok(camera.props.style.transform.includes('translate'));
+    } else {
+      assert.notEqual(sceneAt(1.1), sceneAt(2));
+      assert.notEqual(photoAt(1.1).style.transform, photoAt(2).style.transform);
+    }
+    assert.ok(photoAt(2).src.endsWith(direction.photo + '.jpg'));
+  }
+});
+
+test('the dossier highlights the identification requested in this cue before a later reference to payment', () => {
+  const scene = renderToStaticMarkup(React.createElement(GeneralScene, {
+    title:'Acheter à distance en toute sécurité', segment:{id:'step1',start:0,end:4,text:'Identifiez le bien avant de verser un acompte.'},
+    time:2, caption:'Retrouvez la référence exacte sur le dossier transmis.',
+  }));
+  assert.ok(scene.includes('Référence du bien'));
+  assert.ok(!scene.includes('Montant'));
+});
+
+test('the private cover and opening retain the reviewed three editorial backgrounds', async () => {
+  const {EditorialBackdrop} = await import('../src/compositions/TipEditorial.tsx');
+  const expected = [
+    ['terrain', 'linear-gradient(146deg,transparent 0% 43%,#081a4150 43.3%,#081a41 69%)'],
+    ['dossier', 'linear-gradient(180deg,#07183a 0%,#081a41 25%,transparent 65%)'],
+    ['plan', 'none'],
+  ];
+  for (const [family, background] of expected) {
+    const segment = {id:'hook',start:0,end:3,text:'Conseil'};
+    const scene = EditorialBackdrop({direction:{family}, segment,time:1});
+    assert.equal(scene.props.style.background, family === 'plan' ? '#fff0d5' : '#081a41');
+    assert.ok(React.Children.toArray(scene.props.children).some(child => child.props.style?.background === background));
+  }
+});

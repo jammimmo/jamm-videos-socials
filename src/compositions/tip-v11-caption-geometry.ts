@@ -23,13 +23,13 @@ type TipV11Layout = {
 
 const sharedLayout: TipV11Layout = {left: 84, top: 135, scale: .8, captionTop: 1570};
 
-// The raster stays 1080×1920. These are composition margins, not provider
-// upload limits. TikTok includes extra clearance from the observed iPhone
-// right rail and description. The two Reels layouts require in-app QA.
+// The raster stays 1080×1920. The Facebook layout reserves room for the
+// search band, the right action rail and the author/description area seen
+// in the Page's iPhone Reels player.
 const destinationLayouts: Record<TipV11Destination, TipV11Layout> = {
   tiktok: {left: 68, top: 138, scale: .77, captionTop: 1500, safeBounds: [110, 255, 830, 1420]},
   instagram: {left: 84, top: 140, scale: .84, captionTop: 1490, safeBounds: [130, 265, 910, 1520]},
-  facebook: {left: 93, top: 150, scale: .81, captionTop: 1530, safeBounds: [135, 270, 885, 1520]},
+  facebook: {left: 66, top: 152, scale: .82, captionTop: 1432, safeBounds: [116, 274, 860, 1450]},
 };
 
 export function tipV11Layout(destination?: TipV11Destination): TipV11Layout {
@@ -46,7 +46,10 @@ export function tipV11CaptionMask(destination?: TipV11Destination): {id: string;
   if (!layout.safeBounds) throw new Error('Missing V11 destination safe area');
   const top = Math.floor(layout.top + layout.captionTop * layout.scale);
   const [left, , right, bottom] = layout.safeBounds;
-  return {id: `tip-v11-${destination}-caption-20261120-v1`, bounds: [left, top, right, bottom]};
+  const id = destination === 'facebook'
+    ? 'tip-v11-facebook-caption-20261204-v2'
+    : `tip-v11-${destination}-caption-20261120-v1`;
+  return {id, bounds: [left, top, right, bottom]};
 }
 
 export function geometryArtifactDirectory(runId: string): string {

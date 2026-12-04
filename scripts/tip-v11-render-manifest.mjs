@@ -1,3 +1,4 @@
+import { editorialPhotos } from '../src/compositions/advice-art-direction.mjs';
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { lstat } from 'node:fs/promises';
@@ -11,9 +12,8 @@ export const TIP_V11_MANIFEST_CONTRACT = 'tip-v11-fr-render-inputs-v1';
 const SHA256 = /^[a-f0-9]{64}$/;
 const MAX_MEDIA_BYTES = 50 * 1024 * 1024;
 
-// Current V11's React drawings use bundled source. Its only staticFile calls
-// load the logo, these fonts and the per-job mix. The lockfile pins Remotion
-// and the other package dependencies of that bundle.
+// Hash every bundled drawing, typeface, photograph and render entry point.
+// The sealed title selects its local source. The optional subject cover has its own pixel receipt.
 const V11_STATIC_FILES = [
   'package-lock.json', 'remotion.config.ts', 'remotion.tip-v11.config.ts',
   'public/tip-v11/logo.png', 'public/tip-v11/fonts/Poppins-OFL.txt',
@@ -24,6 +24,8 @@ const V11_STATIC_FILES = [
   'scripts/tip-v11-reviewed-narration.mjs', 'scripts/tip-v11-workflow-oidc.mjs', 'scripts/voice-profile.mjs',
   'src/index.ts', 'src/Root.tsx',
   'src/compositions/TipV11Fr.tsx', 'src/compositions/TipV11Outro.tsx', 'src/compositions/TipV11Project.tsx',
+  'src/compositions/TipEditorial.tsx', 'src/compositions/advice-art-direction.mjs',
+  ...editorialPhotos.map(name => `public/tip-v11/editorial/${name}.jpg`),
   'src/compositions/TipV11Water.tsx', 'src/compositions/TipV11WaterQuestions.tsx',
   'src/compositions/tip-v11-caption-geometry.ts',
 ].sort();
