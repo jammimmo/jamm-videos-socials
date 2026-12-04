@@ -1,7 +1,7 @@
 import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {AbsoluteFill, Artifact, Audio, Img, staticFile, useCurrentFrame, useDelayRender, useVideoConfig} from 'remotion';
 import {adviceArtDirection} from './advice-art-direction.mjs';
-import {EditorialBackdrop, editorialGradient, GeneralScene} from './TipEditorial';
+import {EditorialBackdrop, GeneralScene} from './TipEditorial';
 export {GeneralScene} from './TipEditorial';
 import {TipV11Outro} from './TipV11Outro';
 import {ServicesScene, ToolsScene} from './TipV11Project';
@@ -48,13 +48,14 @@ function ProgressFrame({value, destination}: {value: number; destination?: TipV1
   );
 }
 
-function Header({signature}: {signature: boolean}) {
+function Header({signature, paper}: {signature: boolean; paper: boolean}) {
   return (
     <div data-fit-region="header" style={{position: 'absolute', left: 64, right: 120, top: 160,
       display: 'flex', justifyContent: 'space-between', alignItems: 'center'}}>
       <Img src={staticFile('tip-v11/logo.png')} style={{width: 225, height: 98, objectFit: 'contain'}} />
-      {!signature && <div style={{fontSize: 34, fontWeight: 600, letterSpacing: -.5, textAlign: 'right', lineHeight: 1.3}}>
-        Kër gu baax,<br/><span style={{color: light}}>xel mu dal !</span>
+      {!signature && <div style={{fontSize: 34, fontWeight: 600, letterSpacing: -.5, textAlign: 'right', lineHeight: 1.3, color:paper ? '#0532aa' : cream,
+        textShadow:paper ? undefined : '0 2px 8px #08152a'}}>
+        Kër gu baax,<br/><span style={{color: paper ? '#ab4100' : light}}>xel mu dal !</span>
       </div>}
     </div>
   );
@@ -200,11 +201,12 @@ export const TipV11Fr: React.FC<TipV11FrProps> = ({
   return (
     <AbsoluteFill ref={viewport} style={{fontFamily: 'Poppins, sans-serif', color: cream, background: '#062B73', overflow: 'hidden'}}>
       <style>{fontCss() + '*{box-sizing:border-box}'}</style>
-      <AbsoluteFill style={{background: editorialGradient}} />
+      <AbsoluteFill style={{background: 'radial-gradient(ellipse at 65% 35%,#0B46B6 0%,#062B73 58%,#041D4C 100%)'}} />
       {backdrop}
       <AbsoluteFill style={{transform: `translate(${layout.left}px, ${layout.top}px) scale(${layout.scale})`,
         transformOrigin: 'top left'}}>
-        <Header signature={showSignature} />
+        <Header signature={showSignature} paper={Boolean(backdrop && active && ['greeting','hook'].includes(active.id)
+          && adviceArtDirection(title).family === 'plan')} />
         {destination === 'facebook'
           ? <AbsoluteFill style={{transform: 'scale(.92)', transformOrigin: '64px 315px'}}>{scene}</AbsoluteFill>
           : scene}

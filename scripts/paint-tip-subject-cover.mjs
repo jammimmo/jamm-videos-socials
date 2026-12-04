@@ -43,56 +43,48 @@ export async function paintTipSubjectCover({ visual, logo, font, title, family, 
   document.fonts.add(face);
   const width = 1080, height = 1920, left = 122, maxText = 836;
   const [canvas, ctx] = surface(width, height);
-  const ink = '#103578', amber = '#ffab45', paper = '#fff1db';
-  const backdrop = ctx.createLinearGradient(0, 0, width, height);
-  backdrop.addColorStop(0, '#326ed0');
-  backdrop.addColorStop(.45, '#1755bc');
-  backdrop.addColorStop(1, '#123981');
-  ctx.fillStyle = backdrop;
-  ctx.fillRect(0, 0, width, height);
-
+  const ink = '#0532aa', amber = '#fd7e00', paper = '#fff0d5', deep = '#081a41';
   const terrain = family === 'terrain', plan = family === 'plan';
-  const photoY = terrain ? 370 : plan ? 800 : 720;
+  ctx.fillStyle = plan ? paper : deep;
+  ctx.fillRect(0, 0, width, height);
+  const photoY = terrain ? 0 : plan ? height * .55 : height * .17;
   const photoHeight = height - photoY;
   const scale = Math.max(width / photo.width, photoHeight / photo.height);
   const cropWidth = width / scale, cropHeight = photoHeight / scale;
-  if (plan) {
-    ctx.fillStyle = paper;
-    ctx.beginPath();
-    ctx.moveTo(0, 515); ctx.lineTo(width, 408); ctx.lineTo(width, height); ctx.lineTo(0, height);
-    ctx.closePath(); ctx.fill();
-  }
   ctx.save();
   if (plan) {
     ctx.beginPath();
-    ctx.moveTo(0, photoY + 142); ctx.lineTo(width, photoY); ctx.lineTo(width, height); ctx.lineTo(0, height);
+    ctx.moveTo(0, photoY + photoHeight * .19); ctx.lineTo(width, photoY); ctx.lineTo(width, height); ctx.lineTo(0, height);
     ctx.closePath(); ctx.clip();
   }
   ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(photo, (photo.width - cropWidth) / 2, (photo.height - cropHeight) / 2,
+  ctx.drawImage(photo, (photo.width - cropWidth) / 2, (photo.height - cropHeight) * (terrain ? .5 : .65),
     cropWidth, cropHeight, 0, photoY, width, photoHeight);
   photo.close();
   ctx.restore();
-  if (!plan) {
-    const shade = ctx.createLinearGradient(0, photoY, 0, height);
-    shade.addColorStop(0, '#245fbe');
-    shade.addColorStop(terrain ? .13 : .23, 'rgba(24,78,160,0)');
-    if (terrain) {
-      shade.addColorStop(.28, 'rgba(24,78,160,0)');
-      shade.addColorStop(.51, '#194b9b');
-      shade.addColorStop(1, '#153e85');
-    } else shade.addColorStop(1, 'rgba(24,78,160,0)');
-    ctx.fillStyle = shade;
-    ctx.fillRect(0, photoY, width, photoHeight);
+  if (terrain) {
+    // CSS linear-gradient(146deg) spans the projection of all four corners.
+    const rad = 146 * Math.PI / 180, dx = Math.sin(rad), dy = -Math.cos(rad);
+    const span = (width * Math.abs(dx) + height * Math.abs(dy)) / 2;
+    const shade = ctx.createLinearGradient(width/2-dx*span, height/2-dy*span, width/2+dx*span, height/2+dy*span);
+    shade.addColorStop(0, '#081a4100'); shade.addColorStop(.43, '#081a4100');
+    shade.addColorStop(.433, '#081a4150'); shade.addColorStop(.69, deep);
+    ctx.fillStyle = shade; ctx.fillRect(0,0,width,height);
+  } else if (!plan) {
+    const shade = ctx.createLinearGradient(0,0,0,height);
+    shade.addColorStop(0, '#07183a'); shade.addColorStop(.25, deep); shade.addColorStop(.65, '#081a4100');
+    ctx.fillStyle = shade; ctx.fillRect(0,0,width,height);
   } else {
-    ctx.strokeStyle = amber; ctx.lineWidth = 12;
-    ctx.beginPath(); ctx.moveTo(560, photoY + 68); ctx.lineTo(width, photoY); ctx.stroke();
+    ctx.save();
+    ctx.translate(width * .745, height * .60); ctx.rotate(-11*Math.PI/180);
+    ctx.fillStyle = amber; ctx.fillRect(-width*.285,-height*.01,width*.57,height*.02);
+    ctx.restore();
   }
 
   // The same central 4:5 crop must retain the mark, headline and subject on both Meta feeds.
   ctx.drawImage(brand, left, 304, 205, 205 * brand.height / brand.width);
   brand.close();
-  const eyebrowTop = terrain ? 1100 : 545;
+  const eyebrowTop = terrain ? 1180 : plan ? 498 : 465;
   ctx.fillStyle = plan ? '#ab4100' : amber;
   ctx.fillRect(left, eyebrowTop + 11, 65, 7);
   ctx.textBaseline = 'top';
@@ -100,7 +92,7 @@ export async function paintTipSubjectCover({ visual, logo, font, title, family, 
   ctx.fillStyle = plan ? ink : paper;
   ctx.fillText(({terrain:'SUR LE TERRAIN', dossier:'LE DOSSIER', plan:'LE PLAN'})[family], left + 88, eyebrowTop);
 
-  const words = title.toLocaleUpperCase('fr').replace(/ ([!?;:])/gu, '\u00a0$1').split(' ');
+  const words = title.replace(/ ([!?;:])/gu, '\u00a0$1').split(' ');
   const candidates = [[[words.join(' ')]], [], []];
   for (let first = 1; first < words.length; first++) {
     const line = words.slice(0, first).join(' ');
@@ -110,7 +102,7 @@ export async function paintTipSubjectCover({ visual, logo, font, title, family, 
     }
   }
   const shortLine = /^(?:\p{L}{1,3}|\d+)(?:[\s:!?;]+)?$/u;
-  const shortEnding = /(?:^| )(?:À|AU|AUX|DE|DES|DU|EN|ET|LA|LE|LES|OU|PAR|UN|UNE|\d+)$/u;
+  const shortEnding = /(?:^| )(?:À|AU|AUX|DE|DES|DU|EN|ET|LA|LE|LES|OU|PAR|UN|UNE|\d+)$/iu;
   ctx.textBaseline = 'alphabetic';
 
   function chooseTitleLayout() {

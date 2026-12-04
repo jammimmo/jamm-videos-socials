@@ -183,15 +183,15 @@ test('the set visit, desk and route advance with scene time and preserve separat
     const sceneAt = time => renderToStaticMarkup(React.createElement(GeneralScene, {title, segment, time}));
     const photoAt = time => findPhoto(EditorialBackdrop({direction, segment, time}));
     assert.ok(sceneAt(2).includes(marker) && sceneAt(2).includes(segment.text));
-    if (direction.photo === 'parking') {
+    if (['parking', 'terrain'].includes(direction.photo)) {
       const backdrop = EditorialBackdrop({direction, segment, time:2});
       const pictureLayer = React.Children.toArray(backdrop.props.children).find(child => findPhoto(child));
       const camera = React.Children.toArray(pictureLayer.props.children)[0];
       const [photo, overlay] = React.Children.toArray(camera.props.children);
-      assert.ok(photo.props.src.endsWith('/parking.jpg'));
+      assert.ok(photo.props.src.endsWith(direction.photo + '.jpg'));
       assert.equal(overlay.props.viewBox, '0 0 1024 1536');
       const route = overlay.props.children;
-      assert.ok(renderToStaticMarkup(route).includes('cy="912"'));
+      assert.ok(renderToStaticMarkup(route).includes(direction.photo === 'parking' ? 'cy="912"' : 'cy="494"'));
       assert.ok(camera.props.style.transform.includes('translate'));
     } else {
       assert.notEqual(sceneAt(1.1), sceneAt(2));
@@ -208,4 +208,19 @@ test('the dossier highlights the identification requested in this cue before a l
   }));
   assert.ok(scene.includes('Référence du bien'));
   assert.ok(!scene.includes('Montant'));
+});
+
+test('the private cover and opening retain the reviewed three editorial backgrounds', async () => {
+  const {EditorialBackdrop} = await import('../src/compositions/TipEditorial.tsx');
+  const expected = [
+    ['terrain', 'linear-gradient(146deg,transparent 0% 43%,#081a4150 43.3%,#081a41 69%)'],
+    ['dossier', 'linear-gradient(180deg,#07183a 0%,#081a41 25%,transparent 65%)'],
+    ['plan', 'none'],
+  ];
+  for (const [family, background] of expected) {
+    const segment = {id:'hook',start:0,end:3,text:'Conseil'};
+    const scene = EditorialBackdrop({direction:{family}, segment,time:1});
+    assert.equal(scene.props.style.background, family === 'plan' ? '#fff0d5' : '#081a41');
+    assert.ok(React.Children.toArray(scene.props.children).some(child => child.props.style?.background === background));
+  }
 });

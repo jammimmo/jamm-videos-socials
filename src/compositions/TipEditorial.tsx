@@ -3,10 +3,16 @@ import {AbsoluteFill, Img, staticFile} from 'remotion';
 import {adviceArtDirection, type ArtDirection} from './advice-art-direction.mjs';
 import type {TipV11Segment} from './TipV11Fr';
 
-const ink = '#103578';
-const cream = '#fff1db';
+const ink = '#0532aa';
+const cream = '#fff0d5';
 const accent = '#ffab45';
-export const editorialGradient = 'linear-gradient(142deg,#326ed0 0%,#1755bc 45%,#123981 100%)';
+const deep = '#081a41';
+const coverShade = {
+  terrain: 'linear-gradient(146deg,transparent 0% 43%,#081a4150 43.3%,#081a41 69%)',
+  dossier: 'linear-gradient(180deg,#07183a 0%,#081a41 25%,transparent 65%)',
+  plan: 'none',
+};
+const sceneShade = 'linear-gradient(180deg,#08152ac0,transparent 34% 58%,#08152ad6)';
 const series = {terrain: 'Sur le terrain', dossier: 'Le dossier', plan: 'Le plan'};
 const ease = (t: number) => { const p = Math.max(0, Math.min(1, t)); return p * p * (3 - 2 * p); };
 const isOpening = (id: string) => id === 'greeting' || id === 'hook';
@@ -56,28 +62,29 @@ export function EditorialBackdrop({direction, segment, time}: {
   const camera = family === 'plan' ? `translate(${(p - .5) * 4}%, ${2 - p * 4}%) scale(${1.11 + step * .018})`
     : family === 'dossier' ? `rotate(${p * 1.8 - 1}deg) scale(${1.05 + p * .075 + step * .024})`
     : `scale(${1.04 + p * .14 + step * .018}) translate(${(p - .5) * (step % 2 === 0 ? 3 : -3)}%,0)`;
-  const terrainCover = family === 'terrain' && opening;
-  const photoTop = terrainCover ? 340 : family === 'plan' ? 730 : 600;
-  return <AbsoluteFill style={{background: editorialGradient}}>
-    {family === 'plan' && <div style={{position:'absolute', inset:'19% 0 0', background:cream,
-      clipPath:'polygon(0 8%,100% 0,100% 100%,0 100%)'}}/>}
+  const planCover = family === 'plan' && opening;
+  const photoTop = opening ? (planCover ? '55%' : family === 'dossier' ? '17%' : 0) : 0;
+  return <AbsoluteFill style={{background:planCover ? cream : deep}}>
     {asset && <div style={{position:'absolute', top:photoTop, left:0, right:0, bottom:0, overflow:'hidden',
-      clipPath: family === 'plan' ? 'polygon(0 11%,100% 0,100% 100%,0 100%)' : undefined}}>
-      {photo === 'parking' && !opening
-        ? <div style={{position:'absolute',width:'100%',aspectRatio:'2 / 3',bottom:0,transform:camera,transformOrigin:'50% 65%'}}>
+      clipPath:planCover ? 'polygon(0 19%,100% 0,100% 100%,0 100%)' : undefined}}>
+      {(photo === 'parking' || photo === 'terrain') && !opening
+        ? <div style={{position:'absolute',height:'100%',aspectRatio:'2 / 3',left:'48%',
+            transform:`translateX(-48%) ${camera}`,transformOrigin:'50% 65%'}}>
           <Img src={staticFile(asset)} style={{display:'block',width:'100%',height:'100%'}}/>
           <svg viewBox="0 0 1024 1536" style={{position:'absolute',inset:0,width:'100%',height:'100%'}} aria-hidden="true">
-            <ParkingRoute progress={ease((time - segment.start) / Math.min(2,Math.max(.4,segment.end - segment.start)))}/>
+            {photo === 'parking' ? <ParkingRoute progress={ease((time - segment.start) / Math.min(2,Math.max(.4,segment.end - segment.start)))}/>
+              : <g fill="none" stroke={accent} strokeWidth="7">
+                  <path d="M310 678V494H610" pathLength="1" strokeDasharray={`${ease((time-segment.start)/1.2)} 2`}/>
+                  <circle cx="610" cy="494" r="12" fill={accent} stroke={cream} strokeWidth="3" opacity={ease((time-segment.start-1.05)/.35)}/>
+                </g>}
           </svg>
         </div>
-        : <Img src={staticFile(asset)} style={{width:'100%', height:'100%', objectFit:'cover', objectPosition:family === 'plan' ? '50% 62%' : '50% 50%', transform:camera}}/>}
-      <AbsoluteFill style={{background: terrainCover
-        ? 'linear-gradient(180deg,#2462c1 0%,transparent 13%,transparent 23%,#174ca2eb 37%,#15469a 62%)'
-        : family === 'plan' ? 'linear-gradient(0deg,#1755bc7a,transparent 45%)'
-        : 'linear-gradient(180deg,#1b56b4 0%,transparent 22%,transparent 78%,#1755bc80 100%)'}}/>
+        : <Img src={staticFile(asset)} style={{width:'100%', height:'100%', objectFit:'cover',
+            objectPosition:opening && family !== 'terrain' ? '50% 65%' : '50% 50%', transform:camera}}/>}
     </div>}
-    {family === 'plan' && <div style={{position:'absolute', width:'65%', height:12, top:810, right:-30,
-      transform:'rotate(-6.7deg)', transformOrigin:'right', background:accent}}/>}
+    <AbsoluteFill style={{background:opening ? coverShade[family] : sceneShade}}/>
+    {planCover && <div style={{position:'absolute', width:'57%', height:'2%', top:'59%', right:'-3%',
+      transform:'rotate(-11deg)', background:'#fd7e00'}}/>}
   </AbsoluteFill>;
 }
 
@@ -140,18 +147,20 @@ export function GeneralScene({title, segment, time, caption}: {title: string; se
   const terrainCover = opening && family === 'terrain' && hasPhoto;
   const size = opening ? (heading.length < 30 ? 94 : 80) : heading.length <= 52 ? 66 : heading.length <= 105 ? 54 : 43;
   // The plan uses a light map legend below the blue masthead. Other series set their title on blue.
-  const color = family === 'plan' ? ink : cream;
-  const headingTop = terrainCover ? 950 : family === 'plan' ? 408 : 325;
+  const paperCover = opening && family === 'plan';
+  const color = paperCover ? ink : '#fbfbfb';
+  const headingTop = terrainCover ? 1125 : paperCover ? 440 : 325;
   return <>
-    <div style={{position:'absolute',left:64,top:headingTop,width:850,color}}>
+    <div style={{position:'absolute',left:64,top:headingTop,width:850,color,
+      textShadow:!paperCover && (hasPhoto || terrainCover) ? '0 2px 5px #08152a, 0 2px 14px #08152a, 0 0 20px #08152abf' : undefined}}>
       <div style={{display:'flex',alignItems:'center',gap:19,fontSize:32,fontWeight:700,letterSpacing:1.6,marginBottom:17}}>
-        <span style={{width:56,height:6,background:family === 'plan' ? '#b94c0d' : accent}}/>
+        <span style={{width:56,height:6,background:paperCover ? '#ab4100' : '#fd7e00'}}/>
         {series[family].toLocaleUpperCase('fr')}{step ? ` · ${step} / 3` : segment.id === 'takeaway' ? ' · À RETENIR' : ''}
       </div>
       <div data-fit-region="tip-heading" style={{fontSize:size,fontWeight:800,lineHeight:1.09,letterSpacing:-1.7,
         overflowWrap:'anywhere',textWrap:'balance'}}>{heading}</div>
     </div>
-    {photo !== 'parking' && (!opening || !hasPhoto) && <div style={{position:'absolute',top:830,left:family === 'terrain' ? 105 : 100,
+    {photo !== 'parking' && photo !== 'terrain' && (!opening || !hasPhoto) && <div style={{position:'absolute',top:830,left:family === 'terrain' ? 105 : 100,
       width:700,height:440,display:'flex',alignItems:'center'}}>
       {family === 'plan' ? <Route progress={progress} parcel={/terrain|bornage|parcelle/iu.test(title)}/>
         : family === 'terrain' && hasPhoto
