@@ -148,3 +148,38 @@ test('caption geometry checks each card and text region before aggregating bound
     ] }, directory)).status, 'inconclusive');
   });
 });
+
+test('the approved title selects a distinct photographed subject or a native illustration', async () => {
+  const {adviceArtDirection, editorialPhotos} = await import('../src/compositions/advice-art-direction.mjs');
+  const cases = [
+    ['3 détails à vérifier avant de louer','terrain','terrain'],
+    ['Acheter à distance en toute sécurité','dossier','dossier'],
+    ['À Dakar, où garerez-vous la voiture ?', 'plan','parking'],
+    ['Terrain déclassé : qui peut vendre ?', 'plan', 'terrain-declasse'],
+    ['Chantier : 3 pièces avant de payer', 'dossier', 'chantier-tranche-a-distance'],
+    ['Que couvre la commission d’agence ?', 'dossier', undefined],
+    ['Combien dure vraiment votre trajet ?', 'plan', undefined],
+  ];
+  for (const [title, family, photo] of cases) {
+    assert.equal(adviceArtDirection(title).family, family);
+    assert.equal(adviceArtDirection(title).photo, photo);
+  }
+  assert.equal(new Set(editorialPhotos).size, editorialPhotos.length);
+  assert.ok(editorialPhotos.length >= 3);
+});
+
+test('the set visit, desk and route advance with scene time and preserve separate evidence', async () => {
+  const {GeneralScene, EditorialBackdrop} = await import('../src/compositions/TipEditorial.tsx');
+  const {adviceArtDirection} = await import('../src/compositions/advice-art-direction.mjs');
+  for (const [title, marker] of [['3 détails à vérifier avant de louer', 'SUR LE TERRAIN'],
+    ['Acheter à distance en toute sécurité', 'LE DOSSIER'], ['Parking rare à Dakar', 'LE PLAN']]) {
+    const segment = {id:'step1', start:1, end:5, text:'Identifiez le bien avant la visite.'};
+    const direction = adviceArtDirection(title);
+    const sceneAt = time => renderToStaticMarkup(React.createElement(GeneralScene, {title, segment, time}));
+    const backdropAt = time => renderToStaticMarkup(React.createElement(EditorialBackdrop, {direction, segment, time}));
+    assert.ok(sceneAt(2).includes(marker) && sceneAt(2).includes(segment.text));
+    assert.notEqual(sceneAt(1.1), sceneAt(2));
+    assert.notEqual(backdropAt(1.1), backdropAt(2));
+    assert.ok(backdropAt(2).includes(direction.photo + '.jpg'));
+  }
+});

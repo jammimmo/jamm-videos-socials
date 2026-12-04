@@ -1,5 +1,5 @@
 // Serialized into an empty, offline Chromium page. All assets arrive as bytes.
-export async function paintTipSubjectCover({ visual, logo, font, title, inspectVisualOnly = false }) {
+export async function paintTipSubjectCover({ visual, logo, font, title, family, inspectVisualOnly = false }) {
   const decode = (base64, type) => createImageBitmap(new Blob([Uint8Array.from(atob(base64), c => c.charCodeAt(0))], { type }), {
     imageOrientation: 'from-image', colorSpaceConversion: 'default', premultiplyAlpha: 'none',
   });
@@ -43,36 +43,62 @@ export async function paintTipSubjectCover({ visual, logo, font, title, inspectV
   document.fonts.add(face);
   const width = 1080, height = 1920, left = 122, maxText = 836;
   const [canvas, ctx] = surface(width, height);
-  const navy = '#071731', amber = '#ffbc4f';
+  const ink = '#103578', amber = '#ffab45', paper = '#fff1db';
   const backdrop = ctx.createLinearGradient(0, 0, width, height);
-  backdrop.addColorStop(0, '#12335e');
-  backdrop.addColorStop(.47, navy);
-  backdrop.addColorStop(1, '#102d50');
+  backdrop.addColorStop(0, '#326ed0');
+  backdrop.addColorStop(.45, '#1755bc');
+  backdrop.addColorStop(1, '#123981');
   ctx.fillStyle = backdrop;
   ctx.fillRect(0, 0, width, height);
 
-  const photoY = 875, photoHeight = 580;
+  const terrain = family === 'terrain', plan = family === 'plan';
+  const photoY = terrain ? 370 : plan ? 800 : 720;
+  const photoHeight = height - photoY;
   const scale = Math.max(width / photo.width, photoHeight / photo.height);
   const cropWidth = width / scale, cropHeight = photoHeight / scale;
+  if (plan) {
+    ctx.fillStyle = paper;
+    ctx.beginPath();
+    ctx.moveTo(0, 515); ctx.lineTo(width, 408); ctx.lineTo(width, height); ctx.lineTo(0, height);
+    ctx.closePath(); ctx.fill();
+  }
+  ctx.save();
+  if (plan) {
+    ctx.beginPath();
+    ctx.moveTo(0, photoY + 142); ctx.lineTo(width, photoY); ctx.lineTo(width, height); ctx.lineTo(0, height);
+    ctx.closePath(); ctx.clip();
+  }
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(photo, (photo.width - cropWidth) / 2, (photo.height - cropHeight) / 2,
     cropWidth, cropHeight, 0, photoY, width, photoHeight);
   photo.close();
-  const shade = ctx.createLinearGradient(0, photoY, 0, photoY + photoHeight);
-  shade.addColorStop(0, navy);
-  shade.addColorStop(.32, 'rgba(7, 23, 49, 0)');
-  shade.addColorStop(.77, 'rgba(7, 23, 49, 0)');
-  shade.addColorStop(1, '#0d2443');
-  ctx.fillStyle = shade;
-  ctx.fillRect(0, photoY, width, photoHeight);
+  ctx.restore();
+  if (!plan) {
+    const shade = ctx.createLinearGradient(0, photoY, 0, height);
+    shade.addColorStop(0, '#245fbe');
+    shade.addColorStop(terrain ? .13 : .23, 'rgba(24,78,160,0)');
+    if (terrain) {
+      shade.addColorStop(.28, 'rgba(24,78,160,0)');
+      shade.addColorStop(.51, '#194b9b');
+      shade.addColorStop(1, '#153e85');
+    } else shade.addColorStop(1, 'rgba(24,78,160,0)');
+    ctx.fillStyle = shade;
+    ctx.fillRect(0, photoY, width, photoHeight);
+  } else {
+    ctx.strokeStyle = amber; ctx.lineWidth = 12;
+    ctx.beginPath(); ctx.moveTo(560, photoY + 68); ctx.lineTo(width, photoY); ctx.stroke();
+  }
 
-  ctx.drawImage(brand, left, 478, 194, 194 * brand.height / brand.width);
+  // The same central 4:5 crop must retain the mark, headline and subject on both Meta feeds.
+  ctx.drawImage(brand, left, 304, 205, 205 * brand.height / brand.width);
   brand.close();
-  ctx.fillStyle = amber;
-  ctx.fillRect(left, 602, 89, 9);
+  const eyebrowTop = terrain ? 1100 : 545;
+  ctx.fillStyle = plan ? '#ab4100' : amber;
+  ctx.fillRect(left, eyebrowTop + 11, 65, 7);
   ctx.textBaseline = 'top';
-  ctx.font = '800 29px JammCover';
-  ctx.fillText('CONSEIL IMMO', left + 113, 586);
+  ctx.font = '800 32px JammCover';
+  ctx.fillStyle = plan ? ink : paper;
+  ctx.fillText(({terrain:'SUR LE TERRAIN', dossier:'LE DOSSIER', plan:'LE PLAN'})[family], left + 88, eyebrowTop);
 
   const words = title.toLocaleUpperCase('fr').replace(/ ([!?;:])/gu, '\u00a0$1').split(' ');
   const candidates = [[[words.join(' ')]], [], []];
@@ -120,9 +146,9 @@ export async function paintTipSubjectCover({ visual, logo, font, title, inspectV
 
   const layout = chooseTitleLayout();
   ctx.font = `800 ${layout.fontSize}px JammCover`;
-  let top = 650;
+  let top = eyebrowTop + 55;
   for (const [index, box] of layout.metrics.entries()) {
-    ctx.fillStyle = index === 0 ? amber : '#fff9ec';
+    ctx.fillStyle = plan ? (index === 0 ? '#aa4707' : ink) : (index === 0 ? amber : paper);
     ctx.fillText(layout.lines[index], left, top + box.actualBoundingBoxAscent);
     top += box.actualBoundingBoxAscent + box.actualBoundingBoxDescent + layout.gap;
   }

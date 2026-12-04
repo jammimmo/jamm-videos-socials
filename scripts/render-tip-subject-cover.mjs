@@ -1,3 +1,4 @@
+import { adviceArtDirection } from '../src/compositions/advice-art-direction.mjs';
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { access, mkdir, mkdtemp, open, realpath, rmdir, unlink, writeFile } from 'node:fs/promises';
@@ -218,7 +219,7 @@ export async function renderTipSubjectCoverFromSpec({ spec, visualFile, renderDi
   const browserPath = await verifiedBrowser(browserExecutable, browserSha256);
   const { png, pixelsSha256 } = await paintInChromium(browserPath, {
     visual: { ...binding.visual, bytes: visualBytes.toString('base64') }, logo: logo.toString('base64'),
-    font: font.toString('base64'), title: spec.title,
+    font: font.toString('base64'), title: spec.title, family: adviceArtDirection(spec.title).family,
   });
   if (typeof png !== 'string' || png.length > Math.ceil(maxCoverBytes / 3) * 4
     || typeof pixelsSha256 !== 'string' || !sha.test(pixelsSha256)
