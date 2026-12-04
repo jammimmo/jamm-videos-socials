@@ -38,12 +38,14 @@ const fontCss = () => weights.map(weight =>
 ).join('\n');
 
 const framePath = 'M540 24H1056V1896H24V24H540';
+const facebookFramePath = 'M540 234H963Q989 234 989 260V790Q989 810 974 823L912 877Q900 888 900 906V1467Q900 1494 873 1494H101Q75 1494 75 1468V260Q75 234 101 234Z';
 
-function ProgressFrame({value}: {value: number}) {
+function ProgressFrame({value, destination}: {value: number; destination?: TipV11Destination}) {
+  const path = destination === 'facebook' ? facebookFramePath : framePath;
   return (
     <svg width="1080" height="1920" style={{position: 'absolute', inset: 0, pointerEvents: 'none'}}>
-      <path d={framePath} fill="none" stroke="#6789C7" strokeWidth="2" opacity=".36" />
-      <path d={framePath} pathLength="1" fill="none" stroke={orange} strokeWidth="6"
+      <path d={path} fill="none" stroke="#6789C7" strokeWidth="2" opacity=".36" />
+      <path d={path} pathLength="1" fill="none" stroke={orange} strokeWidth="6"
         strokeDasharray={`${value} 1`} strokeLinecap="round" />
     </svg>
   );
@@ -264,11 +266,13 @@ export const TipV11Fr: React.FC<TipV11FrProps> = ({
       <AbsoluteFill style={{transform: `translate(${layout.left}px, ${layout.top}px) scale(${layout.scale})`,
         transformOrigin: 'top left'}}>
         <Header signature={showSignature} />
-        {scene}
+        {destination === 'facebook'
+          ? <AbsoluteFill style={{transform: 'scale(.92)', transformOrigin: '64px 315px'}}>{scene}</AbsoluteFill>
+          : scene}
         {caption && <TipCaption text={caption.text} fontsReady={fontsReady} sample={geometrySample} viewport={viewport}
           top={layout.captionTop} safeBounds={destination ? captionMask.bounds : undefined} mask={captionMask.id} />}
       </AbsoluteFill>
-      <ProgressFrame value={progress(frame / Math.max(1, durationInFrames - 1))} />
+      <ProgressFrame value={progress(frame / Math.max(1, durationInFrames - 1))} destination={destination} />
       {audio && <Audio src={staticFile(audio)} />}
     </AbsoluteFill>
   );
