@@ -30,7 +30,7 @@ export function verifiedContext(context, id) {
 }
 
 async function boundedBody(response, max) {
-  if (response.status !== 200 || !response.body || Number(response.headers.get('content-length')) > max)
+  if (!response.body || Number(response.headers.get('content-length')) > max)
     throw Error('Unavailable or oversized response');
   const reader = response.body.getReader();
   const chunks = [];
@@ -47,6 +47,33 @@ async function boundedBody(response, max) {
   if (!size) throw Error('Empty input');
   return Buffer.concat(chunks, size);
 }
+
+const refusalReasons = new Map([
+  [409, ['report_binding_mismatch']],
+  [422, ['report_binding_mismatch', 'sealed_measurement_mismatch', 'invalid_proof', 'technical_report_invalid']],
+  [503, ['dependency_unavailable']],
+]);
+const mediaChecks = ['audio', 'captions', 'branding'];
+
+async function proofRefusalDetail(response) {
+  const allowed = refusalReasons.get(response.status);
+  if (!allowed || response.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase() !== 'application/json') return '';
+  try {
+    const bytes = await boundedBody(response, 256);
+    const data = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+    if (keysExactly(data, ['reason']) && allowed.includes(data.reason)) return data.reason;
+    if (response.status !== 422 || !keysExactly(data, ['reason', 'checks']) || data.reason !== 'final_media_inconclusive'
+      || !Array.isArray(data.checks)) return '';
+    const checks = mediaChecks.filter(check => data.checks.includes(check));
+    if (!checks.length || checks.length !== data.checks.length || !checks.every((check, index) => check === data.checks[index])) return '';
+    return `final_media_inconclusive (${checks.join(', ')})`;
+  } catch {
+    return '';
+  }
+}
+
+// Instances are created only for actual HTTP responses with a closed diagnostic.
+class WorkerProofRefusal extends Error {}
 
 function runOffline(directory, env) {
   const safe = { PATH: env.PATH, LANG: 'C.UTF-8', HOME: directory, TMPDIR: directory,
@@ -75,6 +102,7 @@ export async function requalify(event, env, { request = fetch, oidc = requestTip
       const token = await oidc(id, part, null, env);
       const response = await request(endpoint + part, { headers:{Authorization:'Bearer ' + token},
         signal:AbortSignal.timeout(60_000), redirect:'error' });
+      if (response.status !== 200) throw Error('Unavailable or oversized response');
       const bytes = await boundedBody(response, limit);
       if (part === 'context') context = verifiedContext(JSON.parse(bytes),id);
       else if (digest(bytes) !== context[{media:'mediaSha256',report:'originalReportSha256',narration:'narrationSha256'}[part]])
@@ -90,7 +118,10 @@ export async function requalify(event, env, { request = fetch, oidc = requestTip
     const token = await oidc(id, 'proof', digest(body), env);
     const result = await request(endpoint+'proof', {method:'POST', body, redirect:'error', signal:AbortSignal.timeout(30_000),
       headers: {Authorization:'Bearer '+token,'content-type':'application/json'}});
-    if (result.status !== 200) throw Error('Worker did not accept the supplementary proof (HTTP '+result.status+')');
+    if (result.status !== 200) {
+      const detail = await proofRefusalDetail(result);
+      throw new WorkerProofRefusal(`Worker did not accept the supplementary proof (HTTP ${result.status})${detail ? ' — ' + detail : ''}`);
+    }
   } finally { await rm(directory,{recursive:true,force:true}); }
 }
 
@@ -102,7 +133,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     console.log('Estate Flow accepted the supplementary evidence for the unchanged master.');
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
-    const reason = /^(?:Existing master measurement unavailable|Original decoder and speech fingerprint differ|Source effects differ|Independently reconstructed source mix differs|Media failed independent audio preservation|Incomplete original frame plan|Original contact frames could not be verified|Worker did not accept the supplementary proof \(HTTP [0-9]{3}\))$/.test(message) ? message : 'Sealed inputs, authorization or proof unavailable';
+    const reason = error instanceof WorkerProofRefusal || /^(?:Existing master measurement unavailable|Original decoder and speech fingerprint differ|Source effects differ|Independently reconstructed source mix differs|Media failed independent audio preservation|Incomplete original frame plan|Original contact frames could not be verified)$/.test(message) ? message : 'Sealed inputs, authorization or proof unavailable';
     console.error(reason); process.exitCode = 1;
   }
 }

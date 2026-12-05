@@ -17,7 +17,7 @@ const context = {contract:'tip-v11-existing-master-context-v1',jobId:id,original
 const event={action:'requalify_existing_social_tip',client_payload:{jobId:id}};
 const measurements={audio_preservation:{status:'matched'},final_brand_cta_visibility:{status:'matched'}};
 
-async function exercise(t, {corrupt = false, measure, run = event} = {}) {
+async function exercise(t, {corrupt = false, measure, run = event, proofResponse} = {}) {
   const directory=await mkdtemp(join(tmpdir(),'jamm-recheck-unit-'));
   t.after(()=>rm(directory,{recursive:true,force:true}));
   const env={GITHUB_REPOSITORY:'jammimmo/jamm-videos-socials',GITHUB_EVENT_NAME:'repository_dispatch',GITHUB_REF:'refs/heads/main',RUNNER_TEMP:directory};
@@ -30,7 +30,7 @@ async function exercise(t, {corrupt = false, measure, run = event} = {}) {
     if(part==='proof'){
       assert.equal(options.headers.Authorization,'Bearer proof-'+hash(options.body));
       assert.deepEqual(JSON.parse(options.body),{...context,contract:'tip-v11-existing-master-proof-v1',...measurements});
-      return new Response('accepted');
+      return proofResponse ?? new Response('accepted');
     }
     assert.equal(options.headers.Authorization,'Bearer '+part);
     return new Response(part==='context'?JSON.stringify(context):corrupt&&part==='media'?'different':inputs[part]);
@@ -51,6 +51,69 @@ test('attests only the unchanged master and reports one proof bound to its bytes
   assert.deepEqual(calls,['context','media','report','narration','proof']);
   assert.deepEqual(await readdir(directory),[]);
 });
+async function expectProofRefusal(t, response, detail = '') {
+  const { directory, calls, result } = await exercise(t, { proofResponse: response });
+  const message = `Worker did not accept the supplementary proof (HTTP ${response.status})${detail ? ' — ' + detail : ''}`;
+  await assert.rejects(result, { message });
+  assert.equal(calls.filter(part => part === 'proof').length, 1);
+  assert.deepEqual(await readdir(directory), []);
+}
+
+test('reports only the Worker reasons defined for each refusal status', async t => {
+  for (const [status, reason] of [
+    [409, 'report_binding_mismatch'], [503, 'dependency_unavailable'],
+    [422, 'report_binding_mismatch'], [422, 'sealed_measurement_mismatch'],
+    [422, 'invalid_proof'], [422, 'technical_report_invalid'],
+  ]) {
+    await expectProofRefusal(t, Response.json({ reason }, { status }), reason);
+  }
+  for (const checks of [
+    ['audio'], ['captions'], ['branding'], ['audio', 'captions'], ['audio', 'branding'],
+    ['captions', 'branding'], ['audio', 'captions', 'branding'],
+  ]) {
+    const refusal = { reason: 'final_media_inconclusive', checks };
+    await expectProofRefusal(t, Response.json(refusal, { status: 422 }), `final_media_inconclusive (${checks.join(', ')})`);
+  }
+});
+
+test('malformed, private and out-of-contract responses reveal only the HTTP status', async t => {
+  const secret = 'https://worker.invalid/private?token=never-log';
+  const json = { 'Content-Type': 'application/json' };
+  for (const response of [
+    new Response(secret, { status: 422, headers: json }),
+    new Response(null, { status: 409, headers: json }),
+    new Response(JSON.stringify({ reason: 'invalid_proof' }), { status: 422 }),
+    Response.json({ reason: secret }, { status: 422 }),
+    Response.json({ reason: 'invalid_proof', detail: secret }, { status: 422 }),
+    Response.json({ reason: 'invalid_proof', checks: ['audio'] }, { status: 422 }),
+    Response.json({ reason: 'invalid_proof' }, { status: 409 }),
+    Response.json({ reason: 'dependency_unavailable' }, { status: 422 }),
+    Response.json({ reason: 'invalid_proof' }, { status: 201 }),
+    new Response(null, { status: 204 }),
+    ...[undefined, [], ['audio', 'audio'], ['branding', 'captions'], ['captions', secret], 'audio'].map(checks =>
+      Response.json({ reason: 'final_media_inconclusive', checks }, { status: 422 })),
+    Response.json({ reason: 'final_media_inconclusive', checks: ['audio'] }, { status: 503 }),
+  ]) {
+    await expectProofRefusal(t, response);
+  }
+});
+
+test('bounds both declared and streamed diagnostic bytes', async t => {
+  const json = '{"reason":"invalid_proof"}';
+  const headers = { 'Content-Type': 'application/json' };
+  await expectProofRefusal(t, new Response(json, { status: 422, headers: { ...headers, 'Content-Length': '10000' } }));
+  let cancelled = false;
+  const stream = new ReadableStream({
+    start(controller) {
+      controller.enqueue(Buffer.from(json));
+      controller.enqueue(Buffer.alloc(256, ' '));
+    },
+    cancel() { cancelled = true; },
+  });
+  await expectProofRefusal(t, new Response(stream, { status: 422, headers }));
+  assert.equal(cancelled, true);
+});
+
 test('a changed media hash or a failed measurement never submits a proof',async t=>{
   for(const options of [{corrupt:true},{measure:async()=>{throw Error('failed readback');}}]){
     const {directory,calls,result}=await exercise(t,options);
