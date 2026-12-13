@@ -25,7 +25,6 @@ const light = '#FFB46B';
 const navy = '#072451';
 const orange = '#FD7E00';
 const muted = '#BFD2F0';
-const edge = '#5277AD';
 const captionHeight = 146;
 const weights = [600, 700, 800];
 const progress = (value: number) => Math.min(1, Math.max(0, value));
@@ -61,47 +60,284 @@ function Header({signature}: {signature: boolean}) {
   );
 }
 
-/** Generic depth illustration with a house and an animated checklist. */
-function Checklist({step, elapsed}: {step: number; elapsed: number}) {
-  return (
-    <svg width="896" height="665" viewBox="0 0 896 665" aria-hidden="true"
-      style={{position: 'absolute', left: 64, top: 807}}>
-      <ellipse cx="447" cy="515" rx="361" ry="77" fill="#041C48" opacity=".63" />
-      <path d="M63 444 391 255 802 454 494 626Z" fill="#133D82" stroke={edge} strokeWidth="3" />
-      <path d="M63 444v32l431 177v-27Z" fill="#08275C" />
-      <path d="M494 626v27l308-171v-28Z" fill="#0A306D" />
-      <g transform={`translate(80 ${smooth(elapsed / .65) * -16})`}>
-        <path d="M73 345 74 230 239 114 427 205 428 373 252 475Z"
-          fill="#E6EDF1" stroke="#A9BFE3" strokeWidth="4" />
-        <path d="M252 311 427 205 428 373 252 475Z" fill="#7196C8" />
-        <path d="M49 244 225 95 444 197 268 345Z" fill="#4077C7" stroke={edge} strokeWidth="3" />
-        <path d="M49 244 268 345 267 325 225 115Z" fill="#87ADE0" />
-        <path d="M97 295 143 316v66l-46-20Zm81 37 48 22v68l-48-24Z" fill="#073AB5" />
-        <path d="M287 338 343 305v115l-56 32Z" fill="#183B76" />
-        <path d="m308 391 12-7" stroke={light} strokeWidth="7" strokeLinecap="round" />
-        <path d="M365 317l36-22v62l-36 23Z" fill="#F5DFC0" />
-      </g>
-      <g transform={`translate(465 ${68 + 16 * (1 - smooth(elapsed / .58))})`}>
-        <rect x="13" y="15" width="330" height="367" rx="29" fill="#031F55" />
-        <rect width="330" height="367" rx="29" fill={navy} stroke={edge} strokeWidth="3" />
-        <path d="M87 0V-9h156V0" fill="none" stroke={light} strokeWidth="6" />
-        {[1, 2, 3].map((index) => {
-          const done = index <= step;
-          const draw = done ? smooth((elapsed - index * .15) / .55) : 0;
-          return <g key={index} transform={`translate(35 ${63 + (index - 1) * 100})`}>
-            <rect width="52" height="52" rx="10" fill={done ? orange : '#164580'} />
-            <path d="m10 25 12 12 22-26" stroke={navy} strokeWidth="6" fill="none"
-              pathLength="1" strokeDasharray={`${draw} 1`} strokeLinecap="round" strokeLinejoin="round" />
-            <path d="M78 15h161M78 40h125" stroke={done ? light : edge} strokeWidth="7"
-              strokeLinecap="round" opacity={done ? .8 : .5} />
-          </g>;
-        })}
-      </g>
-    </svg>
-  );
+const deep = '#081a41';
+const blue = '#174789';
+const cyan = '#98c9fa';
+const subdued = '#45649a';
+
+// Logical canvas coordinates before the destination's scale/translation.
+export const adviceSubjectBounds = [86, 806, 786, 1234] as const;
+
+type VisitFocus = 'light' | 'noise' | 'access' | 'compare';
+type UtilityFocus = 'water' | 'electricity' | 'meter' | 'evidence' | 'connection';
+type Cues<T> = ReadonlyArray<readonly [RegExp, T]>;
+const visitCues: Cues<VisitFocus> = [
+  [/\b(?:bruits?|silence|ecout\w*|sonore|nuisances?)\b/u, 'noise'],
+  [/\b(?:acces|trajets?|eclairages?|rues?|rentrez|entrees?)\b/u, 'access'],
+  [/\b(?:lumieres?|luminosite|soleil|fenetres?|ensoleillement)\b/u, 'light'],
+];
+const utilityCues: Cues<UtilityFocus> = [
+  [/\b(?:factures?|justificatifs?|abonnements?|contrats?|preuves?)\b/u, 'evidence'],
+  [/\b(?:compteurs?|index|relev\w*)\b/u, 'meter'],
+  [/\b(?:eau|robinets?|pression|canalisation)\b/u, 'water'],
+  [/\b(?:electricite|electrique|courant|disjoncteurs?|prises?)\b/u, 'electricity'],
+];
+
+function foldEditorialText(text: string) {
+  return text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 }
 
-export function GeneralScene({title, segment, time}: {title: string; segment: TipV11Segment; time: number}) {
+function findCue<T>(text: string | undefined, cues: Cues<T>): T | undefined {
+  if (!text) return undefined;
+  const folded = foldEditorialText(text);
+  let first = folded.length;
+  let focus: T | undefined;
+  for (const [pattern, value] of cues) {
+    const position = folded.search(pattern);
+    if (position >= 0 && position < first) {
+      first = position;
+      focus = value;
+    }
+  }
+  return focus;
+}
+
+type AdviceVisualStory = 'day-night-visit' | 'utility-connection' | 'remote-purchase' | 'rent-negotiation';
+export function classifyAdviceStory(title: string): AdviceVisualStory | undefined {
+  const folded = foldEditorialText(title);
+  if (/\b(?:visite\w*|voir le logement)\b[^.!?]*\b(?:jour (?:et|ou|comme de) nuit|(?:de |la )nuit|le soir|en soiree|au coucher du soleil)\b/u.test(folded)) {
+    return 'day-night-visit';
+  }
+  if (/\b(?:raccorde(?:e?s)?|raccords?|raccordements?|compteurs?|branchements?)\b/u.test(folded)) return 'utility-connection';
+  if (/\bloyers?\b/u.test(folded) && /\bnegoci\w*\b/u.test(folded)) return 'rent-negotiation';
+  if (/\b(?:acheter|achat|acheteur)\b/u.test(folded) && /\b(?:a distance|diaspora)\b/u.test(folded)) {
+    return 'remote-purchase';
+  }
+}
+
+const visitLabels: Record<VisitFocus, string> = {
+  light: 'Lumière naturelle',
+  noise: 'Bruit ambiant',
+  access: 'Accès et éclairage',
+  compare: 'Comparez les deux visites',
+};
+
+function VisitDiagram({focus, progress}: {focus: VisitFocus; progress: number}) {
+  const night = smooth((progress - .22) / .62);
+  const note = smooth((progress - .08) / .8);
+  const mark = focus === 'light' ? 'M58 205V104h174v101 M60 157h172'
+    : focus === 'access' ? 'M302 242h60l78-37h116'
+    : focus === 'noise' ? 'M49 227h64l15-13 15 25 22-38 18 31 21-12h38'
+      : 'M62 258h554';
+  return <g data-focus={focus}>
+    <rect width="700" height="428" rx="34" fill={deep} stroke={subdued} strokeWidth="3" />
+    <rect x="27" y="27" width="308" height="245" rx="24" fill="#254d86" />
+    <rect x="365" y="27" width="308" height="245" rx="24" fill="#112759" />
+    <rect x="27" y="27" width="308" height="245" rx="24" fill="none" stroke={orange}
+      strokeWidth="5" opacity={1 - night * .8} />
+    <rect x="365" y="27" width="308" height="245" rx="24" fill="none" stroke={orange}
+      strokeWidth="5" opacity={.15 + night * .85} />
+    <circle cx="259" cy="96" r="29" fill={orange} opacity={1 - night * .42} />
+    <path d="M605 69a31 31 0 1 0 35 42 31 31 0 0 1-35-42z" fill={cream} opacity={.36 + night * .64} />
+    <path d="M58 205V104h174v101z M62 156h166 M144 105v100 M397 205v-101h172v101z M400 156h166 M482 105v100"
+      stroke={cyan} strokeWidth="5" fill="none" opacity=".7" />
+    <path d="M61 205h255 M395 205h248" stroke={cyan} strokeWidth="3" opacity=".42" />
+    <path d="M585 156v47m-16-3h32m-30-49h29l10 17h-49z" fill="none" stroke={orange}
+      strokeWidth="4" opacity={night} />
+    <path data-subject-motion="visit-focus" d={mark} stroke={orange} fill="none" strokeWidth="6"
+      pathLength="1" strokeDasharray={`${note} 2`} strokeLinecap="round" strokeLinejoin="round" />
+    <text x="58" y="66" fill={cream} fontSize="28" fontWeight="700">JOUR</text>
+    <text x="397" y="66" fill={cream} fontSize="28" fontWeight="700">NUIT</text>
+    <path d="M54 346h592" stroke={subdued} strokeWidth="7" strokeLinecap="round" />
+    <path d="M54 346h592" stroke={orange} strokeWidth="7" strokeLinecap="round"
+      pathLength="1" strokeDasharray={`${note} 2`} />
+    <circle data-subject-motion="visit-comparison" cx={54 + night * 592} cy="346" r="10" fill={cream} />
+    <text x="54" y="395" fill={cream} fontSize="32" fontWeight="700">{visitLabels[focus]}</text>
+  </g>;
+}
+
+const utilityLabels: Record<UtilityFocus, string> = {
+  water: 'Arrivée d’eau',
+  electricity: 'Alimentation électrique',
+  meter: 'Relevé du compteur',
+  evidence: 'Justificatif de raccordement',
+  connection: 'Réseau, compteur, logement',
+};
+
+function UtilityDiagram({focus, progress}: {focus: UtilityFocus; progress: number}) {
+  const flow = smooth((progress - .05) / .88);
+  const marker = focus === 'water' || focus === 'electricity' ? 120 : focus === 'evidence' ? 578 : 350;
+  return <g data-focus={focus}>
+    <rect width="700" height="428" rx="34" fill={deep} stroke={subdued} strokeWidth="3" />
+    <rect x="42" y="39" width="616" height="266" rx="18" fill="#112759" />
+    <path d="M120 196H226L253 160H439L468 196H578" stroke={subdued} fill="none"
+      strokeWidth="10" strokeLinecap="round" strokeLinejoin="round" />
+    <path data-subject-motion="utility-flow" d="M120 196H226L253 160H439L468 196H578" stroke={orange}
+      fill="none" strokeWidth="10" strokeLinecap="round" strokeLinejoin="round"
+      pathLength="1" strokeDasharray={`${flow} 2`} />
+    {[120, 350, 578].map((x, index) => <circle key={x} cx={x} cy={index === 1 ? 160 : 196} r="57"
+      fill={blue} stroke={x === marker ? orange : cyan} strokeWidth={x === marker ? 6 : 3} />)}
+    {focus === 'water'
+      ? <path d="M120 159c-5 13-22 29-22 43a22 22 0 1 0 44 0c0-14-17-30-22-43z" fill={cyan} />
+      : focus === 'electricity'
+        ? <path d="M124 163l-29 39h22l-3 26 30-43h-22z" fill={orange} />
+        : <path d="M98 177h44v16H98zm22 16v45m-23-16h45" fill="none" stroke={cyan} strokeWidth="6" />}
+    <path d="M320 169a30 30 0 1 1 60 0 M326 159l-7-4m18-16-3-7m28 7 3-7m11 27 6-4"
+      fill="none" stroke={cream} strokeWidth="5" strokeLinecap="round" />
+    <path data-subject-motion="meter-needle" d="M350 169l0-22" stroke={orange} strokeWidth="5"
+      strokeLinecap="round" transform={`rotate(${-56 + 111 * flow} 350 169)`} />
+    <circle cx="350" cy="169" r="6" fill={orange} />
+    {focus === 'evidence'
+      ? <path d="M558 168h27l15 15v42h-42z M585 168v17h15 M566 196h25m-25 10h25m-25 10h16"
+          fill="none" stroke={cream} strokeWidth="4" strokeLinejoin="round" />
+      : <path d="m547 197 31-26 31 26m-55-4v34h48v-34m-33 33v-17h17v17"
+          fill="none" stroke={cream} strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" />}
+    <g fill={cream} fontSize="25" textAnchor="middle">
+      <text x="120" y="284">Réseau</text>
+      <text x="350" y="246">Compteur</text>
+      <text x="578" y="284">{focus === 'evidence' ? 'Justificatif' : 'Logement'}</text>
+    </g>
+    <text x="46" y="385" fill={cream} fontSize="32" fontWeight="700">{utilityLabels[focus]}</text>
+  </g>;
+}
+
+type PurchaseFocus = 'reference' | 'mandate' | 'payment' | 'dossier';
+const purchaseCues: Cues<PurchaseFocus> = [
+  [/\b(?:reference|identifi\w*|adresse exacte|retrouvez le bien)\b/u, 'reference'],
+  [/\b(?:mandats?|mandat\w*|procuration|notaire|verifiez le vendeur)\b/u, 'mandate'],
+  [/\b(?:paiements?|virements?|acomptes?|verse\w*|payer|signature)\b/u, 'payment'],
+];
+const purchaseLabels: Record<PurchaseFocus, string> = {
+  reference: 'Référence du bien', mandate: 'Mandat et identité', payment: 'Paiement et signature',
+  dossier: 'Les pièces du dossier',
+};
+
+function PurchaseDiagram({focus, progress}: {focus: PurchaseFocus; progress: number}) {
+  const lift = smooth(progress / .7);
+  const line = smooth((progress - .12) / .83);
+  const row = focus === 'mandate' ? 229 : focus === 'payment' ? 283 : 175;
+  return <g data-focus={focus}>
+    <rect width="700" height="428" rx="34" fill={deep} stroke={subdued} strokeWidth="3" />
+    <g transform="rotate(6 350 175)"><rect x="112" y="61" width="490" height="283" rx="21" fill={blue} /></g>
+    <g data-subject-motion="dossier-document" transform={`translate(${27 * (1 - lift)} ${29 * (1 - lift)}) rotate(${-5 + 5 * lift} 350 175)`}>
+      <rect x="101" y="42" width="490" height="286" rx="21" fill={cream} />
+      <text x="137" y="93" fontSize="30" fontWeight="800" fill={deep}>DOSSIER DU BIEN</text>
+      <path d="M141 115h333" stroke={blue} strokeWidth="3" />
+      <g fill={blue} fontSize="26" fontWeight="600">
+        <text x="153" y="158">Référence</text>
+        <text x="153" y="212">Mandat</text>
+        <text x="153" y="266">Paiement</text>
+      </g>
+      <path data-subject-motion="dossier-underline" d={`M150 ${row}h287`} stroke={orange} strokeWidth="9"
+        strokeLinecap="round" pathLength="1" strokeDasharray={`${line} 2`} />
+      <path d="M502 146h45m-45 54h45m-45 54h45" stroke={subdued} strokeWidth="6" strokeLinecap="round" />
+    </g>
+    <text x="50" y="387" fill={cream} fontSize="33" fontWeight="700">{purchaseLabels[focus]}</text>
+  </g>;
+}
+
+type RentFocus = 'comparables' | 'terms' | 'agreement' | 'negotiation';
+const rentCues: Cues<RentFocus> = [
+  [/\b(?:compar\w*|annonces?|reference|similaires?)\b/u, 'comparables'],
+  [/\b(?:accord|ecrit|confirmez|formalisez|signature|bail)\b/u, 'agreement'],
+  [/\b(?:arguments?|propos\w*|justifiez|conditions?)\b/u, 'terms'],
+];
+const rentLabels: Record<RentFocus, string> = {
+  comparables: 'Comparez des biens similaires',
+  terms: 'Expliquez votre proposition',
+  agreement: 'Confirmez les conditions par écrit',
+  negotiation: 'De l’annonce à votre proposition',
+};
+
+function RentDiagram({focus, progress}: {focus: RentFocus; progress: number}) {
+  const shuttle = smooth((progress - .12) / .76);
+  const introduce = smooth(progress / .65);
+  return <g data-focus={focus}>
+    <rect width="700" height="428" rx="34" fill={deep} stroke={subdued} strokeWidth="3" />
+    <rect x="36" y="40" width="285" height="236" rx="23" fill={blue} stroke={cyan} strokeWidth="4" />
+    <g data-subject-motion="rent-proposal" transform={`translate(${22 * (1 - introduce)} ${30 * (1 - introduce)})`}>
+      <rect x="379" y="40" width="285" height="236" rx="23" fill={cream} stroke={orange} strokeWidth="5" />
+      <text x="409" y="98" fill={deep} fontSize="30" fontWeight="800">Proposition</text>
+      <path d="M410 127h190m-190 30h150m-150 30h175" stroke={subdued} strokeWidth="7" strokeLinecap="round" />
+      <path d={focus === 'agreement' ? 'M538 226l13 13 34-35 M498 247h105' : 'M410 224h180'}
+        stroke={orange} fill="none" strokeWidth="8" strokeLinecap="round" strokeLinejoin="round"
+        pathLength="1" strokeDasharray={`${shuttle} 2`} />
+    </g>
+    <text x="65" y="98" fill={cream} fontSize="30" fontWeight="800">Loyer annoncé</text>
+    <path d="M65 127h190m-190 30h150m-150 30h175" stroke={cyan} strokeWidth="7" strokeLinecap="round" />
+    <path d="M72 316h556" stroke={subdued} strokeWidth="7" strokeLinecap="round" />
+    <path data-subject-motion="rent-comparison" d="M72 316h556" stroke={orange} strokeWidth="7"
+      strokeLinecap="round" pathLength="1" strokeDasharray={`${shuttle} 2`} />
+    <circle cx={72 + shuttle * 556} cy="316" r="13" fill={cream} />
+    <text x="49" y="390" fill={cream} fontSize="32" fontWeight="700">{rentLabels[focus]}</text>
+  </g>;
+}
+
+type EditorialAction = 'compare' | 'ask' | 'check' | 'record';
+const actionCues: Cues<EditorialAction> = [
+  [/\b(?:compar\w*|estimez|budget|couts?|prix|ecarts?)\b/u, 'compare'],
+  [/\b(?:demand\w*|contact\w*|question\w*|echange\w*)\b/u, 'ask'],
+  [/\b(?:ecrit|confirmez|conservez|recus?|sign\w*|attest\w*)\b/u, 'record'],
+  [/\b(?:verifi\w*|control\w*|observ\w*|regard\w*|inspect\w*|examin\w*)\b/u, 'check'],
+];
+const actionLayouts: Record<EditorialAction, {label: string; path: string}> = {
+  compare: {label: 'Éléments à comparer', path: 'M101 111h184v111H101z M415 111h184v111H415z M178 174h57 M469 174h57 M313 165h74 M373 149l14 16-14 16'},
+  ask: {label: 'Question à poser', path: 'M94 103h279v132H213l-47 36v-36H94z M405 155h201v117H497l-33 30v-30h-59z M140 151h174 M140 183h114 M444 204h116 M444 236h76'},
+  check: {label: 'Point à vérifier', path: 'M109 111h74m-74 0v65 M109 257v64h74m250 0h74v-64m0-81v-65h-74 M367 221a66 66 0 1 0-132 0 66 66 0 0 0 132 0zm-18 47 63 52'},
+  record: {label: 'Trace à conserver', path: 'M201 92h225l58 57v164H201z M426 95v59h55 M240 174h178 M240 208h123 M240 242h90 M385 252l22 23 47-55'},
+};
+const actionByStep: Record<string, EditorialAction> = {step1: 'check', step2: 'compare', step3: 'record', takeaway: 'record'};
+
+function GuidedDiagram({caption, segment, title, progress}: {
+  caption?: string; segment: TipV11Segment; title: string; progress: number;
+}) {
+  const opening = segment.id === 'greeting' || segment.id === 'hook';
+  const action = findCue(caption, actionCues) ?? findCue(segment.text, actionCues)
+    ?? (opening ? findCue(title, actionCues) : actionByStep[segment.id]) ?? 'ask';
+  const {label, path} = actionLayouts[action];
+  const trace = smooth((progress - .04) / .87);
+  return <g data-focus={action}>
+    <rect width="700" height="428" rx="34" fill={deep} stroke={subdued} strokeWidth="3" />
+    <path d={path} fill="none" stroke={cyan} strokeWidth="7" opacity=".44" strokeLinecap="round" strokeLinejoin="round" />
+    <path data-subject-motion="guided-action" d={path} fill="none" stroke={orange} strokeWidth="7"
+      pathLength="1" strokeDasharray={`${trace} 2`} strokeLinecap="round" strokeLinejoin="round" />
+    <text x="50" y="387" fill={cream} fontSize="32" fontWeight="700">{label}</text>
+  </g>;
+}
+
+export function AdviceSubjectVisual({story, title, segment, time, caption}: {
+  story?: AdviceVisualStory;
+  title: string;
+  segment: TipV11Segment;
+  time: number;
+  caption?: string;
+}) {
+  const [left, top, right, bottom] = adviceSubjectBounds;
+  const stageProgress = progress((time - segment.start) / Math.max(.1, segment.end - segment.start));
+  let drawing: React.ReactNode;
+  if (story === 'day-night-visit') {
+    const focus = findCue(caption, visitCues) ?? findCue(segment.text, visitCues) ?? 'compare';
+    drawing = <VisitDiagram progress={stageProgress} focus={focus} />;
+  } else if (story === 'utility-connection') {
+    const focus = findCue(caption, utilityCues) ?? findCue(segment.text, utilityCues)
+      ?? findCue(title, utilityCues) ?? 'connection';
+    drawing = <UtilityDiagram progress={stageProgress} focus={focus} />;
+  } else if (story === 'remote-purchase') {
+    const focus = findCue(caption, purchaseCues) ?? findCue(segment.text, purchaseCues) ?? 'dossier';
+    drawing = <PurchaseDiagram progress={stageProgress} focus={focus} />;
+  } else if (story === 'rent-negotiation') {
+    const focus = findCue(caption, rentCues) ?? findCue(segment.text, rentCues) ?? 'negotiation';
+    drawing = <RentDiagram progress={stageProgress} focus={focus} />;
+  } else {
+    drawing = <GuidedDiagram caption={caption} segment={segment} title={title} progress={stageProgress} />;
+  }
+  return <svg viewBox="0 0 700 428" width={right - left} height={bottom - top}
+    style={{position: 'absolute', left, top}} data-advice-story={story ?? 'guided-step'} aria-hidden="true">{drawing}</svg>;
+}
+
+export function GeneralScene({title, segment, time, caption, story = classifyAdviceStory(title)}: {
+  title: string; segment: TipV11Segment; time: number; caption?: string; story?: AdviceVisualStory;
+}) {
   const elapsed = Math.max(0, time - segment.start);
   const steps: Record<string, number> = {step1: 1, step2: 2, step3: 3};
   const step = steps[segment.id] ?? (segment.id === 'takeaway' ? 3 : 0);
@@ -120,7 +356,7 @@ export function GeneralScene({title, segment, time}: {title: string; segment: Ti
         }}>{heading}</div>
         <div style={{height: 5, width: 135 + 145 * smooth(elapsed / .6), background: orange, marginTop: 35, borderRadius: 4}} />
       </div>
-      <Checklist step={step} elapsed={elapsed} />
+      <AdviceSubjectVisual story={story} title={title} segment={segment} time={time} caption={caption} />
     </>
   );
 }
@@ -230,6 +466,7 @@ export const TipV11Fr: React.FC<TipV11FrProps> = ({
   );
   const captionIndex = captions.findIndex(cue => time >= cue.start && time < cue.end);
   const caption = captions[captionIndex];
+  const story = classifyAdviceStory(title);
   const geometrySample = captionGeometryRunId && caption && captionSampleFrames(caption, durationInFrames).includes(frame)
     ? {frame, cue: captionIndex, run: captionGeometryRunId} : undefined;
   const outro = segments.find(segment => segment.id === (assistantEnabled ? 'assistant' : 'domain'))
@@ -249,11 +486,11 @@ export const TipV11Fr: React.FC<TipV11FrProps> = ({
       scene = <ToolsScene t={visualTime} start={active.start} end={active.end} />;
     } else {
       const sceneProgress = progress((visualTime - active.start) / Math.max(.1, active.end - active.start));
-      const water = visualTopic === 'water' ? WaterIllustration({
+      const water = visualTopic === 'water' && !story ? WaterIllustration({
         id: active.id, text: active.text, progress: sceneProgress,
         caption: caption?.text, captionElapsed: caption ? time - caption.start : undefined,
       }) : null;
-      scene = water ?? <GeneralScene title={title} segment={active} time={visualTime} />;
+      scene = water ?? <GeneralScene title={title} segment={active} time={visualTime} caption={caption?.text} story={story} />;
     }
   }
 

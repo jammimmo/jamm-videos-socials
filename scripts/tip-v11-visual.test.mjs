@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { fitTipV11Caption, GeneralScene } from '../src/compositions/TipV11Fr.tsx';
+import { adviceSubjectBounds, classifyAdviceStory, fitTipV11Caption, GeneralScene } from '../src/compositions/TipV11Fr.tsx';
 import { CAPTION_GEOMETRY_MASK, captionSampleFrames, containsBounds, pixelBounds, tipV11CaptionMask, tipV11Layout } from '../src/compositions/tip-v11-caption-geometry.ts';
 import { summarizeCaptionGeometry } from './tip-v11-caption-geometry.mjs';
 import { renderTipV11Destinations } from './render-tip-v11-destinations.mjs';
@@ -18,6 +18,84 @@ test('V11 shows the full advice heading, including the end of a long sentence', 
     time: 2,
   }));
   assert.ok(scene.includes(text));
+});
+
+test('dedicated advice topics route to distinct graphics that move during a narrated step', () => {
+  const cases = [
+    ['Visite jour et nuit', 'day-night-visit', 'Lumière naturelle', 'visit-focus', 'stroke-dasharray'],
+    ['Le logement est-il déjà raccordé ?', 'utility-connection', 'Relevé du compteur', 'meter-needle', 'transform'],
+    ['Acheter à distance en toute sécurité', 'remote-purchase', 'Référence du bien', 'dossier-underline', 'stroke-dasharray'],
+    ['Négocier le loyer', 'rent-negotiation', 'Comparez des biens similaires', 'rent-comparison', 'stroke-dasharray'],
+  ];
+  const segment = {id:'step1', start:1, end:7, text:'Vérifiez sur place les éléments annoncés.'};
+  const attribute = (markup, marker, name) => markup.match(
+    new RegExp(`<[^>]*data-subject-motion="${marker}"[^>]*${name}="([^"]+)"`, 'u'),
+  )?.[1];
+  for (const [title, story, caption, marker, name] of cases) {
+    const sceneAt = time => renderToStaticMarkup(React.createElement(GeneralScene, {title, segment, time, caption}));
+    const early = sceneAt(3);
+    const late = sceneAt(5);
+    assert.equal(classifyAdviceStory(title), story);
+    assert.ok(early.includes(`data-advice-story="${story}"`) && early.includes(caption));
+    assert.ok(attribute(early, marker, name) && attribute(late, marker, name));
+    assert.notEqual(attribute(early, marker, name), attribute(late, marker, name));
+  }
+  assert.equal(classifyAdviceStory('Le compteur d’eau fonctionne-t-il ?'), 'utility-connection');
+  assert.equal(classifyAdviceStory('Vérifier l’eau avant de signer'), undefined);
+  assert.match(renderToStaticMarkup(React.createElement(GeneralScene, {
+    title: 'Évaluer le budget', segment, time:3,
+  })), /data-advice-story="guided-step"/u);
+});
+
+test('a general topic draws different narrated actions instead of holding a single illustration', () => {
+  const title = 'Préparer la remise des clés';
+  const actions = [
+    ['Inspectez les lieux avant de demander les clés.', 'check', 'Point à vérifier'],
+    ['Demandez au bailleur la date de remise.', 'ask', 'Question à poser'],
+    ['Conservez un reçu de remise.', 'record', 'Trace à conserver'],
+  ];
+  const paths = new Set();
+  for (const [index, [text, focus, label]] of actions.entries()) {
+    const segment = {id:`step${index + 1}`, start:1, end:7, text};
+    const sceneAt = time => renderToStaticMarkup(React.createElement(GeneralScene, {title, segment, time}));
+    const early = sceneAt(2);
+    const late = sceneAt(6);
+    assert.ok(early.includes(`data-focus="${focus}"`) && early.includes(label));
+    const stroke = markup => markup.match(/data-subject-motion="guided-action" d="([^"]+)"[^>]*stroke-dasharray="([^"]+)"/u);
+    assert.ok(stroke(early)?.[1] && stroke(late)?.[1]);
+    assert.notEqual(stroke(early)[2], stroke(late)[2]);
+    paths.add(stroke(late)[1]);
+  }
+  assert.equal(paths.size, actions.length);
+});
+
+test('rent comparison uses two unpriced sides and follows the agreement cue', () => {
+  const scene = renderToStaticMarkup(React.createElement(GeneralScene, {
+    title: 'Négocier le loyer', segment:{id:'step3', start:1, end:7, text:'Confirmez l’accord par écrit.'}, time:4,
+  }));
+  assert.match(scene, /data-focus="agreement"/u);
+  assert.match(scene, /Loyer annoncé/u);
+  assert.match(scene, /Proposition/u);
+  assert.doesNotMatch(scene, /\bFCFA\b|\bpercent\b/u);
+});
+
+test('the priority graphic follows the narrated instruction and fits above captions', () => {
+  const segment = {id:'step2', start:1, end:7, text:'Contrôlez l’eau, l’électricité et les pièces justificatives.'};
+  const scene = renderToStaticMarkup(React.createElement(GeneralScene, {
+    title:'Le logement est-il déjà raccordé ?', segment, time:3, caption:"Vérifiez l’électricité.",
+  }));
+  assert.match(scene, /data-focus="electricity"/u);
+  assert.match(scene, /Alimentation électrique/u);
+  assert.doesNotMatch(scene, /Justificatif de raccordement/u);
+  for (const destination of ['tiktok', 'instagram', 'facebook']) {
+    const {left, top, scale, captionTop, safeBounds} = tipV11Layout(destination);
+    const [x1, y1, x2, y2] = adviceSubjectBounds;
+    assert.ok(containsBounds(safeBounds, [
+      Math.floor(left + x1 * scale), Math.floor(top + y1 * scale),
+      Math.ceil(left + x2 * scale), Math.ceil(top + y2 * scale),
+    ]));
+    assert.ok(y2 < captionTop);
+  }
 });
 
 test('V11 keeps regular captions at full size and sizes wide words to their measured box', () => {
