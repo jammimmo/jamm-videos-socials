@@ -23,7 +23,8 @@ const V11_STATIC_FILES = [
   'scripts/tip-v11-caption-geometry.mjs', 'scripts/tip-v11-effects.mjs', 'scripts/tip-v11-render-manifest.mjs',
   'scripts/tip-v11-reviewed-narration.mjs', 'scripts/tip-v11-workflow-oidc.mjs', 'scripts/voice-profile.mjs',
   'src/index.ts', 'src/Root.tsx',
-  'src/compositions/TipV11Fr.tsx', 'src/compositions/TipV11Outro.tsx', 'src/compositions/TipV11Project.tsx',
+  'src/compositions/TipV11Fr.tsx', 'src/compositions/TipV11Illustrations.tsx',
+  'src/compositions/TipV11Outro.tsx', 'src/compositions/TipV11Project.tsx',
   'src/compositions/TipV11Water.tsx', 'src/compositions/TipV11WaterQuestions.tsx',
   'src/compositions/tip-v11-caption-geometry.ts',
 ].sort();

@@ -1,5 +1,6 @@
 import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {AbsoluteFill, Artifact, Audio, Img, staticFile, useCurrentFrame, useDelayRender, useVideoConfig} from 'remotion';
+import {IllustratedScene, illustratedTopic, type IllustratedTopic} from './TipV11Illustrations';
 import {TipV11Outro} from './TipV11Outro';
 import {ServicesScene, ToolsScene} from './TipV11Project';
 import {WaterIllustration} from './TipV11Water';
@@ -36,9 +37,19 @@ const fontCss = () => weights.map(weight =>
   `@font-face{font-family:Poppins;src:url('${staticFile(`tip-v11/fonts/Poppins-normal-${weight}-latin.woff2`)}') format('woff2');font-weight:${weight};font-style:normal;font-display:block}`,
 ).join('\n');
 
-const framePath = 'M540 24H1056V1896H24V24H540';
+// The progress line follows the usable display, curving inside the action
+// buttons rather than disappearing into the edge crop of vertical players.
+export function progressFramePath(destination?: TipV11Destination) {
+  const {safeBounds} = tipV11Layout(destination);
+  const [left, top, right, bottom] = safeBounds ?? [120, 255, 872, 1511];
+  const x = left-33, y = top-36, edge = right+29, foot = bottom+29;
+  return `M540 ${y}H958Q987 ${y} 987 ${y+29}V693C987 787 ${edge} 766 ${edge} 862`
+    + `V${foot-28}Q${edge} ${foot} ${edge-28} ${foot}H${x+28}Q${x} ${foot} ${x} ${foot-28}`
+    + `V${y+28}Q${x} ${y} ${x+28} ${y}H540`;
+}
 
-function ProgressFrame({value}: {value: number}) {
+function ProgressFrame({value, destination}: {value: number; destination?: TipV11Destination}) {
+  const framePath = progressFramePath(destination);
   return (
     <svg width="1080" height="1920" style={{position: 'absolute', inset: 0, pointerEvents: 'none'}}>
       <path d={framePath} fill="none" stroke="#6789C7" strokeWidth="2" opacity=".36" />
@@ -66,7 +77,7 @@ const cyan = '#98c9fa';
 const subdued = '#45649a';
 
 // Logical canvas coordinates before the destination's scale/translation.
-export const adviceSubjectBounds = [86, 806, 786, 1234] as const;
+export const adviceSubjectBounds = [64, 794, 960, 1342] as const;
 
 type VisitFocus = 'light' | 'noise' | 'access' | 'compare';
 type UtilityFocus = 'water' | 'electricity' | 'meter' | 'evidence' | 'connection';
@@ -102,17 +113,18 @@ function findCue<T>(text: string | undefined, cues: Cues<T>): T | undefined {
   return focus;
 }
 
-type AdviceVisualStory = 'day-night-visit' | 'utility-connection' | 'remote-purchase' | 'rent-negotiation';
+type AdviceVisualStory = IllustratedTopic | 'day-night-visit' | 'utility-connection' | 'remote-purchase' | 'rent-negotiation';
 export function classifyAdviceStory(title: string): AdviceVisualStory | undefined {
   const folded = foldEditorialText(title);
   if (/\b(?:visite\w*|voir le logement)\b[^.!?]*\b(?:jour (?:et|ou|comme de) nuit|(?:de |la )nuit|le soir|en soiree|au coucher du soleil)\b/u.test(folded)) {
     return 'day-night-visit';
   }
   if (/\b(?:raccorde(?:e?s)?|raccords?|raccordements?|compteurs?|branchements?)\b/u.test(folded)) return 'utility-connection';
-  if (/\bloyers?\b/u.test(folded) && /\bnegoci\w*\b/u.test(folded)) return 'rent-negotiation';
+  if (/\bloyers?\b/u.test(folded) && /\b(?:negoci\w*|arguments?)\b/u.test(folded)) return 'rent-negotiation';
   if (/\b(?:acheter|achat|acheteur)\b/u.test(folded) && /\b(?:a distance|diaspora)\b/u.test(folded)) {
     return 'remote-purchase';
   }
+  return illustratedTopic(title);
 }
 
 const visitLabels: Record<VisitFocus, string> = {
@@ -328,6 +340,10 @@ export function AdviceSubjectVisual({story, title, segment, time, caption}: {
   } else if (story === 'rent-negotiation') {
     const focus = findCue(caption, rentCues) ?? findCue(segment.text, rentCues) ?? 'negotiation';
     drawing = <RentDiagram progress={stageProgress} focus={focus} />;
+  } else if (story) {
+    const step = ({step1: 1, step2: 2, step3: 3, takeaway: 4} as Record<string, number>)[segment.id] ?? 0;
+    drawing = <IllustratedScene topic={story} step={step} words={foldEditorialText(segment.text)}
+      p={stageProgress} t={Math.max(0, time)} />;
   } else {
     drawing = <GuidedDiagram caption={caption} segment={segment} title={title} progress={stageProgress} />;
   }
@@ -342,7 +358,9 @@ export function GeneralScene({title, segment, time, caption, story = classifyAdv
   const steps: Record<string, number> = {step1: 1, step2: 2, step3: 3};
   const step = steps[segment.id] ?? (segment.id === 'takeaway' ? 3 : 0);
   const kicker = segment.id === 'takeaway' ? 'À RETENIR' : steps[segment.id] ? `ÉTAPE 0${step}` : 'CONSEILS JAMM IMMO';
-  const heading = segment.id === 'greeting' || segment.id === 'hook' ? title : segment.text;
+  const opening = segment.id === 'greeting' || segment.id === 'hook';
+  const heading = opening ? title : segment.text;
+  const count = opening ? /^(\d+)\s+/u.exec(heading)?.[0] : undefined;
   // Body segments contain one complete sentence, up to 200 characters.
   const fontSize = heading.length <= 36 ? 79 : heading.length <= 60 ? 65
     : Math.max(44, Math.min(55, Math.floor(64 - heading.length * .1)));
@@ -353,7 +371,7 @@ export function GeneralScene({title, segment, time, caption, story = classifyAdv
         <div data-fit-region="tip-heading" style={{
           fontSize, fontWeight: 800, lineHeight: 1.12, letterSpacing: -1.5,
           whiteSpace: 'normal', overflowWrap: 'anywhere',
-        }}>{heading}</div>
+        }}>{count ? <><span style={{color: light}}>{count}</span>{heading.slice(count.length)}</> : heading}</div>
         <div style={{height: 5, width: 135 + 145 * smooth(elapsed / .6), background: orange, marginTop: 35, borderRadius: 4}} />
       </div>
       <AdviceSubjectVisual story={story} title={title} segment={segment} time={time} caption={caption} />
@@ -466,7 +484,10 @@ export const TipV11Fr: React.FC<TipV11FrProps> = ({
   );
   const captionIndex = captions.findIndex(cue => time >= cue.start && time < cue.end);
   const caption = captions[captionIndex];
-  const story = classifyAdviceStory(title);
+  // Titles are the primary editorial brief. Short curiosity headlines may
+  // omit the subject, in which case use the spoken hook, never the CTA.
+  const story = classifyAdviceStory(title) ?? (visualTopic === 'water' ? undefined
+    : classifyAdviceStory(segments.find(segment => segment.id === 'hook')?.text ?? ''));
   const geometrySample = captionGeometryRunId && caption && captionSampleFrames(caption, durationInFrames).includes(frame)
     ? {frame, cue: captionIndex, run: captionGeometryRunId} : undefined;
   const outro = segments.find(segment => segment.id === (assistantEnabled ? 'assistant' : 'domain'))
@@ -505,7 +526,7 @@ export const TipV11Fr: React.FC<TipV11FrProps> = ({
         {caption && <TipCaption text={caption.text} fontsReady={fontsReady} sample={geometrySample} viewport={viewport}
           top={layout.captionTop} safeBounds={destination ? captionMask.bounds : undefined} mask={captionMask.id} />}
       </AbsoluteFill>
-      <ProgressFrame value={progress(frame / Math.max(1, durationInFrames - 1))} />
+      <ProgressFrame destination={destination} value={progress(frame / Math.max(1, durationInFrames - 1))} />
       {audio && <Audio src={staticFile(audio)} />}
     </AbsoluteFill>
   );

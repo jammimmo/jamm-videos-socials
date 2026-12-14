@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { adviceSubjectBounds, classifyAdviceStory, fitTipV11Caption, GeneralScene } from '../src/compositions/TipV11Fr.tsx';
+import { adviceSubjectBounds, classifyAdviceStory, fitTipV11Caption, GeneralScene, progressFramePath } from '../src/compositions/TipV11Fr.tsx';
 import { CAPTION_GEOMETRY_MASK, captionSampleFrames, containsBounds, pixelBounds, tipV11CaptionMask, tipV11Layout } from '../src/compositions/tip-v11-caption-geometry.ts';
 import { summarizeCaptionGeometry } from './tip-v11-caption-geometry.mjs';
 import { renderTipV11Destinations } from './render-tip-v11-destinations.mjs';
@@ -225,4 +225,77 @@ test('caption geometry checks each card and text region before aggregating bound
       ...geometryProps.captions, { start: .25, end: .3, text: 'Overlapping cue' },
     ] }, directory)).status, 'inconclusive');
   });
+});
+
+test('catalogue illustrations animate their own geometry without relying on text or a camera move', () => {
+  const cases = {
+    parking: '3 vérifications pour un parking à Dakar',
+    rain: 'Après la pluie, la rue est-elle libre ?',
+    lighting: 'Comment est éclairée votre rue le soir ?',
+    storefront: 'Boutique : comptez les passants 3 fois',
+    route: 'Quel trajet vers l’école ou le centre ?',
+    boundary: 'Où finit exactement votre terrain ?',
+    construction: 'Pouvez-vous bâtir sur ce terrain ?',
+    cooling: 'Que coûte la clim sur votre facture ?',
+    washer: 'Où brancherez-vous le lave-linge ?',
+    network: 'La fibre arrive-t-elle chez vous ?',
+    blackout: 'Quand le courant coupe, que reste-t-il ?',
+    leak: 'Une auréole au plafond : que vérifier ?',
+    window: 'Vérifiez les fenêtres',
+    furniture: 'Louer meublé ou s’équiper soi-même ?',
+    inspection: '3 défauts à repérer avant de vendre',
+    insurance: 'Que couvre votre assurance habitation ?',
+    payment: 'À qui verser l’acompte d’achat ?',
+    costs: 'Quels frais demander au notaire ?',
+    identity: 'Comment vérifier l’identité d’un agent ?',
+    contract: '3 clauses à lire avant de signer',
+  };
+  const samples = new Set();
+  for (const [topic, title] of Object.entries(cases)) {
+    assert.equal(classifyAdviceStory(title), topic);
+    const sceneAt = time => renderToStaticMarkup(React.createElement(GeneralScene, {
+      title, time, segment: {id: 'hook', start: 0, end: 5, text: title},
+    })).match(/<g data-subject-motion="detail"[^>]*>(.*)<\/g><\/g><\/g><\/svg>/u)?.[1] ?? '';
+    // Same scene progress at the opening uses a fixed camera. Only an
+    // animated drawing can make the artwork change under this transform.
+    const early = sceneAt(.7);
+    assert.ok(early.length > 100, title);
+    assert.doesNotMatch(early, /NaN|undefined|Infinity|<image|<foreignObject|https?:/);
+    assert.notEqual(early, sceneAt(3.45), title);
+    assert.equal(early, sceneAt(.7), title);
+    samples.add(early);
+  }
+  assert.equal(samples.size, Object.keys(cases).length);
+});
+
+test('the voiced action can cut from the main subject to its evidence and back', () => {
+  const frame = (id, text) => renderToStaticMarkup(React.createElement(GeneralScene, {
+    title: 'Que coûte la clim sur votre facture ?', segment:{id,start:0,end:4,text}, time:2,
+  }));
+  assert.match(frame('hook', 'Lisez la facture.'), /data-illustration="cooling"/);
+  assert.match(frame('step1', 'Comparez vos factures.'), /data-illustration="costs"/);
+  assert.match(frame('step2', 'Consultez le contrat.'), /data-illustration="contract"/);
+  assert.match(frame('takeaway', 'Gardez la facture.'), /data-illustration="cooling"/);
+  const quote = renderToStaticMarkup(React.createElement(GeneralScene, {
+    title: 'Quels frais demander au notaire ?', segment: {id:'step1', start:0, end:4, text:'Demandez un devis détaillé au notaire.'}, time:2,
+  }));
+  assert.match(quote, /data-advice-story="costs"/);
+  assert.match(quote, /data-illustration="contract"/);
+  assert.equal(classifyAdviceStory('Caution : 3 erreurs à éviter'), 'payment');
+  assert.equal(classifyAdviceStory('Loyer à Dakar : 3 arguments à préparer'), 'rent-negotiation');
+});
+
+test('each profile has a curved progress rail outside legible content', () => {
+  const profiles = [undefined, 'tiktok', 'instagram', 'facebook'];
+  const paths = new Set(profiles.map(progressFramePath));
+  assert.equal(paths.size, profiles.length);
+  for (const destination of profiles) {
+    const layout = tipV11Layout(destination);
+    const [left, top, right, bottom] = layout.safeBounds ?? [120, 255, 872, 1511];
+    const path = progressFramePath(destination);
+    assert.ok(path.startsWith(`M540 ${top-36}`));
+    assert.ok(path.includes(`C987 787 ${right+29} 766 ${right+29} 862`));
+    assert.ok(path.includes(`Q${left-33} ${bottom+29} `));
+    assert.ok(left > 33 && top > 36 && right+29 < 987 && bottom+29 < 1920);
+  }
 });

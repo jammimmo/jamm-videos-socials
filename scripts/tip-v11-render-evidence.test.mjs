@@ -260,3 +260,9 @@ test('caps transient server failures and stops immediately at a refusal after an
   assert.equal(rejected, false);
   assert.equal(calls, 2);
 });
+
+test('the signed render inventory covers the illustration sources', () => {
+  const artwork = inventory.files.filter(([path]) => path === 'src/compositions/TipV11Illustrations.tsx');
+  assert.equal(artwork.length, 1);
+  assert.match(artwork[0][1], /^[a-f0-9]{64}$/);
+});
