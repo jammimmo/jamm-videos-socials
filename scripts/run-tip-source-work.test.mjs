@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { ApiError } from '@google/genai-ngor-v8';
 import { readTipSourceDispatch, runTipSourceWork as run } from './run-tip-source-work.mjs';
 import { machineSourceFixture } from './fixtures/machine-source-work.mjs';
 import { TIP_DELIVERY_ORIGIN } from './tip-v11-reviewed-narration.mjs';
@@ -105,6 +107,74 @@ test('repeated workflow cannot call TTS without its own confirmed durable start'
     generateSpeech: () => assert.fail('Duplicate start must not call TTS'),
   });
   assert.deepEqual(result, { status: 'rejected', stage: 'start' });
+});
+
+test('the pinned Gemini SDK sends one signed, bounded payment failure only for a negotiated HTTP 402', async t => {
+  const { event, env, sourceJob } = fixture();
+  const contract = 'gemini-http-402-v1';
+  const privateText = 'PRIVATE HTTP 402\n::error::TOKEN';
+  const unavailable = 'voice_unavailable';
+  const payment = 'voice_payment_required';
+  let transport;
+  t.mock.method(globalThis, 'fetch', (...args) => transport(...args));
+  for (const [gate, status, expected, loseFailureAck] of [
+    [contract, 402, payment], [contract, 402, payment, true],
+    [null, 402, unavailable], ['true', 402, unavailable], [contract + ', other', 402, unavailable],
+    [contract, 403, unavailable], [contract, 429, unavailable], [contract, 503, unavailable],
+    [contract, 200, unavailable],
+  ]) {
+    const calls = [];
+    transport = async (url, options) => {
+      const endpoint = new URL(url);
+      if (endpoint.hostname === 'fixture.actions.githubusercontent.com') {
+        calls.push(endpoint.searchParams.get('audience'));
+        return Response.json({ value: 'fixture.signed.jwt' });
+      }
+      if (endpoint.href === event.client_payload.delivery.attemptUrl) {
+        const body = JSON.parse(options.body);
+        calls.push(body);
+        if (body.action === 'start') {
+          const headers = gate ? { 'X-Jamm-Advice-Voice-Errors': gate } : {};
+          return Response.json({ started: true, sourceJob }, { headers });
+        }
+        if (loseFailureAck) throw new Error(privateText);
+        return Response.json({ failed: true, sourceJob });
+      }
+      calls.push(endpoint.hostname);
+      // A code in the body, including a successful but unusable take, is not an HTTP status.
+      return Response.json({ error: { message: privateText, code: 402 } }, { status });
+    };
+    const result = await runTipSourceWork(event, { ...env, RUNNER_TEMP: tmpdir(),
+      ACTIONS_ID_TOKEN_REQUEST_URL: 'https://fixture.actions.githubusercontent.com/token',
+      ACTIONS_ID_TOKEN_REQUEST_TOKEN: 'fixture' }, { verifyRuntime: async () => {} });
+    const signed = body => [
+      'urn:jammimmo:tip-v11:machine-source-attempt:' + createHash('sha256').update(JSON.stringify(body)).digest('hex'), body,
+    ];
+    assert.deepEqual(calls, [...signed({ sourceJob, action: 'start', reason: null }),
+      'generativelanguage.googleapis.com', ...signed({ sourceJob, action: 'failed', reason: expected })]);
+    assert.deepEqual(result, { status: 'incomplete', sourceJob, reason: expected, capsule: { status: 'no_audio' } });
+  }
+});
+
+test('a lookalike status or a later audio failure cannot stop the voice queue for payment', async () => {
+  const { event, env, wav } = fixture();
+  for (const normalizeFailure of [false, true]) {
+    const actions = [];
+    const result = await runTipSourceWork(event, { ...env, RUNNER_TEMP: tmpdir() }, {
+      verifyRuntime: async () => {},
+      updateAttempt: async (_job, action, reason) => {
+        actions.push([action, reason]);
+        return { status: 'confirmed', voicePaymentGate: true };
+      },
+      generateSpeech: async () => {
+        if (!normalizeFailure) throw Object.assign(new Error('PRIVATE'), { status: 402 });
+        return wav.subarray(44);
+      },
+      normalize: async () => { throw new ApiError({ message: 'PRIVATE', status: 402 }); },
+    });
+    assert.deepEqual(actions, [['start', null], ['failed', normalizeFailure ? 'source_evidence_inconclusive' : 'voice_unavailable']]);
+    assert.doesNotMatch(JSON.stringify(result), /PRIVATE/);
+  }
 });
 
 test('a held speech score records its reason and does not upload or regenerate voice', async () => {
