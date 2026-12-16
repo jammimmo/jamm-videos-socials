@@ -1,6 +1,7 @@
 import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
+import { ApiError } from '@google/genai-ngor-v8';
 import { measureSource, score } from './measure-tip-source.mjs';
 export { readScoreReport, score } from './measure-tip-source.mjs';
 import { buildSourceScoringInput } from './score-tip-source.mjs';
@@ -74,9 +75,18 @@ export async function runTipSourceWork(event, env, dependencies = {}) {
     const raw = resolve(scratch, 'raw.wav');
     const normalized = resolve(scratch, 'normalized.wav');
     await writeFile(draftFile, JSON.stringify(work.source.draft), { mode: 0o600, flag: 'wx' });
-    const pcm = await (dependencies.generateSpeech ?? generateSpeechPcm)({
-      apiKey: env.GEMINI_API_KEY, profile: 'tip-v11-fr', script: work.plan.script, context: '',
-    });
+    let pcm;
+    try {
+      pcm = await (dependencies.generateSpeech ?? generateSpeechPcm)({
+        apiKey: env.GEMINI_API_KEY, profile: 'tip-v11-fr', script: work.plan.script, context: '',
+      });
+    } catch (error) {
+      // Bind billing to this Gemini call's HTTP status, never to provider text or a later stage.
+      if (started.voicePaymentGate === true && error instanceof ApiError && error.status === 402) {
+        failure = 'voice_payment_required';
+      }
+      throw error;
+    }
     await writeFile(raw, pcmToWav(pcm), { mode: 0o600, flag: 'wx' });
     failure = 'source_evidence_inconclusive';
     diagnostic = { stage: 'normalization_failed', reason: 'normalization_failed', measurementAttempts: 0 };
