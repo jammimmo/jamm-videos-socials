@@ -21,22 +21,24 @@ export function openingFor(title: string, segment?: string) {
 
 // This layer uses raster coordinates, under the shared header, captions and
 // progress line. The opening is complete at t=0, even before the voice starts.
-export function AdvicePhotoOpening({cover, time}: {cover: Photo; time: number}) {
+type OpeningProps = {cover: Photo; time: number; compact?: boolean};
+
+export function AdvicePhotoOpening({cover, time, compact}: OpeningProps) {
   const cooling = cover.kind === 'clim';
   return <AbsoluteFill data-opening={cover.kind} style={{background:'#051731'}}>
     <Img src={staticFile('tip-v11/' + cover.asset)} style={{
       width:1080, height:1620, position:'absolute', top:cooling ? 8 : 134, left:0,
     }} />
-    <PhotoGraphics cover={cover} time={time}/>
+    <PhotoGraphics cover={cover} time={time} compact={compact}/>
   </AbsoluteFill>;
 }
 
-export function PhotoGraphics({cover, time}: {cover: Photo; time: number}) {
+export function PhotoGraphics({cover, time, compact}: OpeningProps) {
   const cooling = cover.kind === 'clim';
   const phase = Math.max(0, time);
   const lineColor = '#ffad4d';
   return <>
-    <AbsoluteFill style={{background: 'linear-gradient(180deg,#051731 0%,transparent 15%,transparent 42%,rgba(4,22,49,.94) 64%,#051731 86%),radial-gradient(ellipse 340px 160px at 74% 20%,rgba(0,18,48,.85),transparent)'}} />
+    <AbsoluteFill style={{background: 'linear-gradient(180deg,#051731 0px 136px,transparent 285px,transparent 42%,rgba(4,22,49,.94) 64%,#051731 86%),radial-gradient(ellipse 340px 160px at 74% 20%,rgba(0,18,48,.85),transparent)'}} />
     <svg width="1080" height="1920" style={{position:'absolute', inset:0}} aria-hidden>
       {cooling ? [0,1,2].map(i => <path key={i}
         d={`M ${362+i*126} 864 c -3 46 -56 72 -45 122`}
@@ -50,7 +52,7 @@ export function PhotoGraphics({cover, time}: {cover: Photo; time: number}) {
         </g>}
     </svg>
     <div data-fit-region="opening" style={{position:'absolute',left:150,top:cooling?990:917,width:669,
-      fontWeight:800, fontSize:113, lineHeight:1.01,letterSpacing:-4.5,whiteSpace:'nowrap',
+      fontWeight:800, fontSize:compact ? 98 : 113, lineHeight:1.01,letterSpacing:-4.5,whiteSpace:'nowrap',
       color:'#fff3df',textShadow:'0 4px 18px rgba(0,10,28,.25)'}}>
       <div style={{color:cooling?'#fff3df':lineColor}}>{cover.lines[0]}</div>
       <div style={{color:cooling?lineColor:'#fff3df'}}>{cover.lines[1]}</div>

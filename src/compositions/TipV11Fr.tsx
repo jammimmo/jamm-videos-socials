@@ -528,7 +528,7 @@ export const TipV11Fr: React.FC<TipV11FrProps> = ({
     <AbsoluteFill ref={viewport} style={{fontFamily: 'Poppins, sans-serif', color: cream, background: '#062B73', overflow: 'hidden'}}>
       <style>{fontCss() + '*{box-sizing:border-box}'}</style>
       <AbsoluteFill style={{background: 'radial-gradient(ellipse at 65% 35%,#0B46B6 0%,#062B73 58%,#041D4C 100%)'}} />
-      {photo && <AdvicePhotoOpening cover={photo} time={time} />}
+      {photo && <AdvicePhotoOpening cover={photo} time={time} compact={destination === 'tiktok'} />}
       <AbsoluteFill style={{transform: `translate(${layout.left}px, ${layout.top}px) scale(${layout.scale})`,
         transformOrigin: 'top left'}}>
         <Header signature={showSignature} top={playback.headerTop} />
