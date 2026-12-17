@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { registeredTipPhoto } from './tip-v11-registered-photo.mjs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -336,6 +338,17 @@ test('the two published headlines open on distinct complete photographs and keep
   const photos = [openingFor(clim, 'greeting'), openingFor(vente, 'hook')];
   assert.deepEqual(photos.map(p => p.asset), ['clim-dakar.jpg', 'poignee-vente.jpg']);
   assert.equal(openingFor(clim.replace(' ?', '\u202f?'), 'hook'), photos[0]);
+  const digests = await Promise.all(photos.map(async p =>
+    createHash('sha256').update(await readFile(new URL('../public/tip-v11/' + p.asset, import.meta.url))).digest('hex')));
+  for (const [i, title] of [clim, vente].entries()) {
+    const {kind, lines, detail} = photos[i];
+    assert.deepEqual(registeredTipPhoto(title.replace(' ?', '\u202f?'), digests[i]),
+      {sourceVisualSha256: digests[i], kind, lines, detail});
+    assert.throws(() => registeredTipPhoto(title, digests[1-i]), /Wrong photo/);
+    assert.throws(() => registeredTipPhoto(title.replace('3','5'), digests[i]), /reserved/);
+    assert.throws(() => registeredTipPhoto('Autre sujet', digests[i]), /reserved/);
+  }
+  assert.equal(registeredTipPhoto('Autre sujet', 'a'.repeat(64)), undefined);
   for (const name of [clim,vente]) {
     assert.equal(openingFor(name,'step1'), undefined);
     assert.equal(openingFor(name,'domain'), undefined);
