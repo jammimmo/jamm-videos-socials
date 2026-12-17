@@ -106,17 +106,18 @@ class BrandCtaEvidenceTest(unittest.TestCase):
                 self.assertTrue(ocr.call_args.kwargs['data'].endswith(bytes((0, 255)) * (count // 2)))
 
     def test_color_pattern_reveals_a_partially_covered_logo(self):
-        pixels = bytearray(WIDTH * HEIGHT * 3)
         samples = [(x, y, 210, 110, 10, bucket) for bucket in range(8)
                    for x in range((bucket % 4) * 44 + 3, (bucket % 4) * 44 + 12)
                    for y in [5 + (bucket // 4) * 39]]
-        for x, y, red, green, blue, _ in samples:
-            offset = ((263 + y) * WIDTH + 137 + x) * 3
-            pixels[offset:offset + 3] = bytes((red, green, blue))
-        self.assertTrue(logo_check(pixels, samples, (2, 3, 174, 76))[0])
+        for top, visible in [(263, False), (351, True)]:
+            pixels = bytearray(WIDTH * HEIGHT * 3)
+            for x, y, red, green, blue, _ in samples:
+                offset = ((top + y) * WIDTH + 137 + x) * 3
+                pixels[offset:offset + 3] = bytes((red, green, blue))
+            self.assertEqual(logo_check(pixels, samples, (2, 3, 174, 76))[0], visible)
         for x, y, _, _, _, bucket in samples:
             if bucket == 0:
-                offset = ((263 + y) * WIDTH + 137 + x) * 3
+                offset = ((351 + y) * WIDTH + 137 + x) * 3
                 pixels[offset:offset + 3] = bytes(3)
         passed, _, metrics = logo_check(pixels, samples, (2, 3, 174, 76))
         self.assertFalse(passed)
