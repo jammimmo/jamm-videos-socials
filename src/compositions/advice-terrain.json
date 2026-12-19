@@ -1,0 +1,104 @@
+[
+  {
+    "title": "Clim trop chère ? 3 indices en visite",
+    "asset": "clim-dakar.jpg",
+    "sourceVisualSha256": "4f9538ca25d60257e1391fdc31cd9577526784aab4e3f62790221f821327708f",
+    "kind": "clim",
+    "lines": [
+      "Clim trop",
+      "chère ?"
+    ],
+    "detail": "3 indices en visite"
+  },
+  {
+    "title": "3 défauts à repérer avant de vendre",
+    "asset": "poignee-vente.jpg",
+    "sourceVisualSha256": "deb08dbf76e48b31a825ea2e5817a93a4c5abab21ad306999d03e3b1e7f0b1ef",
+    "kind": "vente",
+    "lines": [
+      "3 défauts",
+      "à repérer"
+    ],
+    "detail": "Avant de vendre"
+  },
+  {
+    "title": "Comment est éclairée votre rue le soir ?",
+    "asset": "rue.png",
+    "sourceVisualSha256": "9cac7552d7b5385fd93c2d576357bfcaff02e7653f29dd87ca8c156b2d513af0",
+    "kind": "rue",
+    "lines": [
+      "Comment est",
+      "éclairée"
+    ],
+    "detail": "votre rue le soir ?",
+    "marker": [
+      467,
+      505,
+      85
+    ]
+  },
+  {
+    "title": "Combien dure vraiment votre trajet ?",
+    "asset": "trajet.png",
+    "sourceVisualSha256": "fafb4f171aa019fdfc82c0c8384d38e7e480d294fd4c109c673e94e2ead55ecf",
+    "kind": "trajet",
+    "lines": [
+      "Combien dure",
+      "vraiment"
+    ],
+    "detail": "votre trajet ?",
+    "marker": [
+      741,
+      815,
+      99
+    ]
+  },
+  {
+    "title": "Où finit exactement votre terrain ?",
+    "asset": "terrain.png",
+    "sourceVisualSha256": "341db7adf83d77f27568cd533fe31b0c78bb1a21fa1258e3111103eca521bd2f",
+    "kind": "terrain",
+    "lines": [
+      "Où finit",
+      "exactement"
+    ],
+    "detail": "votre terrain ?",
+    "marker": [
+      500,
+      803,
+      106
+    ]
+  },
+  {
+    "title": "Une auréole au plafond : que vérifier ?",
+    "asset": "plafond.png",
+    "sourceVisualSha256": "dd56f1620427584f24c08121f7a98fc2562a8c0b3a3aeda3e878b02c3be5cf34",
+    "kind": "plafond",
+    "lines": [
+      "Une auréole",
+      "au plafond :"
+    ],
+    "detail": "que vérifier ?",
+    "marker": [
+      500,
+      661,
+      112
+    ]
+  },
+  {
+    "title": "Préavis : quand annoncer votre départ ?",
+    "asset": "preavis.png",
+    "sourceVisualSha256": "c05b201365308c32b2521cc81846c93469ebad14a5229682021ae1d7f9ceda5f",
+    "kind": "preavis",
+    "lines": [
+      "Préavis :",
+      "quand"
+    ],
+    "detail": "annoncer votre départ ?",
+    "marker": [
+      531,
+      759,
+      99
+    ]
+  }
+]

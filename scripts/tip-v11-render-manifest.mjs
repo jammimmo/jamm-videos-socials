@@ -1,3 +1,4 @@
+import terrainPhotos from '../src/compositions/advice-terrain.json' with {type:'json'};
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { lstat } from 'node:fs/promises';
@@ -12,18 +13,19 @@ const SHA256 = /^[a-f0-9]{64}$/;
 const MAX_MEDIA_BYTES = 50 * 1024 * 1024;
 
 // Current V11's React drawings use bundled source. Its only staticFile calls
-// load the logo, these fonts and the per-job mix. The lockfile pins Remotion
+// load the logo, photos, fonts and the per-job mix. The lockfile pins Remotion
 // and the other package dependencies of that bundle.
 const V11_STATIC_FILES = [
   'package-lock.json', 'remotion.config.ts', 'remotion.tip-v11.config.ts',
-  'public/tip-v11/clim-dakar.jpg', 'public/tip-v11/poignee-vente.jpg',
+  'src/compositions/advice-terrain.json', ...terrainPhotos.map(photo => 'public/tip-v11/'+photo.asset),
   'public/tip-v11/logo.png', 'public/tip-v11/fonts/Poppins-OFL.txt',
   ...[600, 700, 800].map(weight => `public/tip-v11/fonts/Poppins-normal-${weight}-latin.woff2`),
   'scripts/align_tip_v11.py', 'scripts/generate-gemini-voiceover.mjs', 'scripts/materialize-dispatched-tip.mjs',
   'scripts/render-batch.mjs', 'scripts/render-tip-v11.mjs', 'scripts/tip-v11-contract.mjs',
   'scripts/tip-v11-caption-geometry.mjs', 'scripts/tip-v11-effects.mjs', 'scripts/tip-v11-render-manifest.mjs',
   'scripts/tip-v11-reviewed-narration.mjs', 'scripts/tip-v11-workflow-oidc.mjs', 'scripts/voice-profile.mjs',
-  'src/index.ts', 'src/Root.tsx', 'src/compositions/AdvicePhotoOpening.tsx',
+  'src/index.ts', 'src/Root.tsx', 'src/compositions/AdvicePhotoOpening.tsx', 'src/compositions/AdviceTerrain.tsx',
+  'src/compositions/AdviceFieldMarks.tsx',
   'src/compositions/TipV11Fr.tsx', 'src/compositions/TipV11Illustrations.tsx',
   'src/compositions/TipV11Outro.tsx', 'src/compositions/TipV11Project.tsx',
   'src/compositions/TipV11Water.tsx', 'src/compositions/TipV11WaterQuestions.tsx',
@@ -47,7 +49,12 @@ async function digestFile(path, maximumBytes) {
 }
 
 export async function collectTipV11StaticFiles(root) {
-  const files = await Promise.all(V11_STATIC_FILES.map(async path => [path, await digestFile(resolve(root, path), 2 * 1024 * 1024)]));
+  const files = await Promise.all(V11_STATIC_FILES.map(async path => {
+    const photo = terrainPhotos.find(item => 'public/tip-v11/' + item.asset === path);
+    const digest = await digestFile(resolve(root, path), (photo && path.endsWith('.png') ? 4 : 2) * 1024 * 1024);
+    if (photo && photo.sourceVisualSha256 !== digest) throw new Error('Unexpected V11 terrain photo digest');
+    return [path, digest];
+  }));
   return { files, sha256: digestTipValue(JSON.stringify(files)) };
 }
 

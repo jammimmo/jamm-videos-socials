@@ -2,6 +2,7 @@ import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {AbsoluteFill, Artifact, Audio, Img, staticFile, useCurrentFrame, useDelayRender, useVideoConfig} from 'remotion';
 import {IllustratedScene, illustratedTopic, type IllustratedTopic} from './TipV11Illustrations';
 import {AdvicePhotoOpening, openingFor} from './AdvicePhotoOpening';
+import {AdviceTerrain, terrainFor} from './AdviceTerrain';
 import {TipV11Outro} from './TipV11Outro';
 import {ServicesScene, ToolsScene} from './TipV11Project';
 import {WaterIllustration} from './TipV11Water';
@@ -496,13 +497,14 @@ export const TipV11Fr: React.FC<TipV11FrProps> = ({
   const signature = segments.find(segment => segment.id === 'signature');
   const showSignature = Boolean(signature && time >= signature.start);
   const photo = !outro || time < outro.start ? openingFor(title, active?.id) : undefined;
+  const terrain = active && (!outro || time < outro.start) ? terrainFor(title, active) : undefined;
   let scene: React.ReactNode = null;
   let sceneScale = 1;
   if (outro && time >= outro.start) {
     scene = <TipV11Outro time={time} segments={segments} start={outro.start} end={durationInFrames / fps}
       assistantEnabled={assistantEnabled} phoneGroups={phoneGroups} compactSocials={destination !== undefined}
       headingOffset={playback.sceneOffset} />;
-  } else if (active && !photo) {
+  } else if (active && !photo && !terrain) {
     // Hold the current drawing across pauses between voice sections.
     const visualTime = Math.max(active.start, Math.min(time, active.end - .001));
     if (active.id === 'services') {
@@ -529,6 +531,7 @@ export const TipV11Fr: React.FC<TipV11FrProps> = ({
       <style>{fontCss() + '*{box-sizing:border-box}'}</style>
       <AbsoluteFill style={{background: 'radial-gradient(ellipse at 65% 35%,#0B46B6 0%,#062B73 58%,#041D4C 100%)'}} />
       {photo && <AdvicePhotoOpening cover={photo} time={time} compact={destination === 'tiktok'} />}
+      {terrain && active && <AdviceTerrain shot={terrain} time={time} segment={active} destination={destination}/>}
       <AbsoluteFill style={{transform: `translate(${layout.left}px, ${layout.top}px) scale(${layout.scale})`,
         transformOrigin: 'top left'}}>
         <Header signature={showSignature} top={playback.headerTop} />
@@ -536,7 +539,9 @@ export const TipV11Fr: React.FC<TipV11FrProps> = ({
         {caption && <TipCaption text={caption.text} fontsReady={fontsReady} sample={geometrySample} viewport={viewport}
           top={layout.captionTop} safeBounds={destination ? captionMask.bounds : undefined} mask={captionMask.id} />}
       </AbsoluteFill>
-      <ProgressFrame destination={destination} value={progress(frame / Math.max(1, durationInFrames - 1))} />
+      {/* Terrain uses the live chapter line in the lower third. Keep the
+          perimeter rail solely on illustrated scenes, away from the photo. */}
+      {!photo && !terrain && <ProgressFrame destination={destination} value={progress(frame / Math.max(1, durationInFrames - 1))} />}
       {audio && <Audio src={staticFile(audio)} />}
     </AbsoluteFill>
   );

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import terrainPhotos from '../src/compositions/advice-terrain.json' with {type:'json'};
 import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -270,13 +271,10 @@ test('native delivery confirms the master before variants and the exact private 
 });
 
 // The standard dispatch suite runs before Chromium is installed. The pinned
-// browser suite also exercises the two real photos through the actual delivery
+// browser suite also exercises the registered photos through the actual delivery
 // functions. Only the voice/video fixture, identity provider and HTTP are fake.
 if (process.env.TIP_COVER_TEST_BROWSER) {
-  for (const [title, asset] of [
-    ['Clim trop chère ? 3 indices en visite', 'clim-dakar.jpg'],
-    ['3 défauts à repérer avant de vendre', 'poignee-vente.jpg'],
-  ]) test('reviewed V3 dispatch delivers the exact subject PNG after all variants: ' + title, async t => {
+  for (const {title,asset} of terrainPhotos) test('reviewed V3 dispatch delivers the exact subject PNG after all variants: ' + title, async t => {
     const input = await fixture(t, 61);
     const directory = await realpath(input.directory);
     const root = fileURLToPath(new URL('../', import.meta.url));
@@ -346,7 +344,7 @@ if (process.env.TIP_COVER_TEST_BROWSER) {
         assert.equal(options.headers['X-Tip-Workflow-OIDC'], 'fixture.oidc.token');
         if (action === 'tip-v11-cover-source') {
           assert.equal(options.headers['X-Tip-Source-Visual-Sha256'], sha(photo));
-          return new Response(photo, { headers: { 'Content-Type': 'image/jpeg', 'Content-Length': String(photo.length) } });
+          return new Response(photo, { headers: { 'Content-Type': identity.mime, 'Content-Length': String(photo.length) } });
         }
         assert.equal(action, 'tip-v11-cover');
         const sealed = readSealedTipSubjectCover(options.body, Buffer.from(options.headers['X-Tip-Cover-Receipt']));

@@ -373,3 +373,67 @@ test('sale steps illustrate the actual handle, paint and window checks', () => {
     assert.notEqual(frame(.5),frame(1.5));
   }
 });
+
+test('every field cover uses unique locked bytes and exactly the same artwork in motion', async () => {
+  const photos = JSON.parse(await readFile(new URL('../src/compositions/advice-terrain.json',import.meta.url),'utf8'));
+  const {openingFor, PhotoGraphics} = await import('../src/compositions/AdvicePhotoOpening.tsx');
+  assert.ok(photos.length >= 7);
+  for (const field of ['title','asset','sourceVisualSha256']) {
+    assert.equal(new Set(photos.map(row => row[field])).size, photos.length);
+  }
+  for (const row of photos) {
+    const {title,asset,sourceVisualSha256,lines,detail,kind,marker} = row;
+    assert.match(asset,/^[a-z-]+\.(?:jpg|png)$/u);
+    const bytes = await readFile(new URL('../public/tip-v11/' + asset, import.meta.url));
+    assert.equal(createHash('sha256').update(bytes).digest('hex'),sourceVisualSha256);
+    const cover = openingFor(title,'hook');
+    assert.deepEqual(cover, row);
+    assert.deepEqual(registeredTipPhoto(title, sourceVisualSha256), {sourceVisualSha256,kind,lines,detail,...(marker && {marker})});
+    assert.throws(()=>registeredTipPhoto('Titre différent',sourceVisualSha256),/reserved/);
+    for (const compact of [true,false]) {
+      const frame = time => renderToStaticMarkup(React.createElement(PhotoGraphics,{cover,compact,time}));
+      const first = frame(0);
+      for (const piece of [...lines,detail]) assert.ok(first.includes(piece));
+      assert.notEqual(first,frame(.7));
+    }
+  }
+});
+
+test('field scenes animate the narrated check itself without moving the camera, text or progress bar', async () => {
+  const {terrainFor, TerrainMarks, terrainLabelBounds} = await import('../src/compositions/AdviceTerrain.tsx');
+  const samples = [
+    ['Clim trop chère ? 3 indices en visite','factures anonymisées','puissance du climatiseur','joints des fenêtres'],
+    ['3 défauts à repérer avant de vendre','poignées de porte','peinture qui s’écaille','fenêtres'],
+    ['Comment est éclairée votre rue le soir ?', 'lampadaires','chemin à pied','heures de retour'],
+    ['Combien dure vraiment votre trajet ?', 'itinéraire','temps de trajet','comparez vos trajets'],
+    ['Où finit exactement votre terrain ?', 'document cadastral','repérez les bornes','limites du terrain'],
+    ['Une auréole au plafond : que vérifier ?', 'la tache','date des dégâts','travaux réalisés'],
+    ['Préavis : quand annoncer votre départ ?', 'bail','délai','courrier de départ'],
+  ];
+  for (const [title,...texts] of samples) {
+    const details = new Set();
+    for (const [index,text] of texts.entries()) {
+      const segment = {id:'step'+(index+1),text,start:2,end:7};
+      const shot = terrainFor(title,segment);
+      assert.ok(shot,title+' '+text);
+      assert.equal(shot.number,index+1);
+      const [x,y,zoom] = shot.camera;
+      assert.ok(x<=0 && x+zoom*1080>=1080 && y<=136 && y+zoom*1620>=1490);
+      const frame = t => renderToStaticMarkup(React.createElement('svg',{},React.createElement(TerrainMarks,{shot,t,p:t/5})));
+      const early = frame(.7), late=frame(3.4);
+      assert.doesNotMatch(early,/NaN|undefined|Infinity|<image|<foreignObject|https?:/);
+      assert.equal(early,frame(.7));
+      assert.notEqual(early,late,title+' '+text);
+      details.add(shot.field?.detail??shot.detail);
+    }
+    assert.equal(details.size,3,title);
+    assert.equal(terrainFor(title,{id:'domain',text:''}),undefined);
+    assert.equal(terrainFor(title+' bis',{id:'step1',text:texts[0]}),undefined);
+  }
+  assert.equal(terrainFor(samples[0][0],{id:'step1',text:'Un autre sujet'}), undefined);
+  for (const destination of [undefined,'facebook','instagram','tiktok']) {
+    const label = terrainLabelBounds(destination);
+    assert.ok(containsBounds(tipV11Playback(destination).bounds,label));
+    assert.ok(label[1]>=970 && label[3]+40<=tipV11CaptionMask(destination).bounds[1]);
+  }
+});

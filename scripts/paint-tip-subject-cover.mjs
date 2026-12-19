@@ -60,11 +60,11 @@ export async function paintTipSubjectCover({ visual, logo, font, title, subject,
     ctx.fillStyle = '#051731';
     ctx.fillRect(0, 0, width, height);
     ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(photo, 0, cooling ? 8 : 134, width, 1620);
+    ctx.drawImage(photo, 0, cooling ? 8 : subject.kind === 'vente' ? 134 : 0, width, 1620);
     photo.close();
     const shade = ctx.createLinearGradient(0, 0, 0, height);
-    for (const [at, color] of [[0,'#051731'],[.07,'#051731'],[.23,'#05173100'],
-      [.41,'#04163100'],[.63,'#041631ed'],[.87,'#051731']]) shade.addColorStop(at,color);
+    for (const [at, color] of [[0,'#051731'],[.07,'#051731'],[.16,'#0517318f'],[.28,'#05173100'],
+      [.405,'#04163100'],[.532,'#041631c7'],[.77,'#051731']]) shade.addColorStop(at,color);
     ctx.fillStyle = shade;
     ctx.fillRect(0, 0, width, height);
     ctx.drawImage(brand, 141, 351, 190, 190 * brand.height / brand.width);
@@ -82,7 +82,7 @@ export async function paintTipSubjectCover({ visual, logo, font, title, subject,
         ctx.bezierCurveTo(x - 3, 910, x - 56, 936, x - 45, 986);
         ctx.stroke();
       }
-    } else {
+    } else if (subject.kind === 'vente') {
       ctx.strokeStyle = orange;
       ctx.lineWidth = 4;
       ctx.setLineDash([40, 12]);
@@ -99,11 +99,22 @@ export async function paintTipSubjectCover({ visual, logo, font, title, subject,
       ctx.beginPath();
       ctx.arc(506, 791, 7, 0, Math.PI * 2);
       ctx.fill();
+    } else {
+      ctx.strokeStyle = orange;
+      ctx.lineWidth = 6;
+      ctx.setLineDash([54,16]);
+      const [cx,cy,r] = subject.marker;
+      ctx.beginPath(); ctx.arc(cx,cy,r,0,Math.PI*2); ctx.stroke();
+      ctx.setLineDash([]);
+      const x=cx-r*.78, y=cy+r*.68;
+      ctx.beginPath(); ctx.moveTo(x,y); ctx.lineTo(x-74,y+58); ctx.lineTo(180,y+58); ctx.stroke();
+      ctx.fillStyle = orange;
+      ctx.beginPath(); ctx.arc(180,y+58,11,0,Math.PI*2); ctx.fill();
     }
     ctx.restore();
     ctx.textBaseline = 'alphabetic';
-    const base = cooling ? 1105 : 1032;
-    ctx.font = '800 122px JammCover';
+    const base = subject.kind === 'vente' ? 1032 : 1105;
+    ctx.font = cooling || subject.kind === 'vente' ? '800 122px JammCover' : '800 99px JammCover';
     ctx.letterSpacing = '-4.5px';
     ctx.shadowColor = '#000a1c60'; ctx.shadowBlur = 16; ctx.shadowOffsetY = 3;
     subject.lines.forEach((line,i) => {

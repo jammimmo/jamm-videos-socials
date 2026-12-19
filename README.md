@@ -126,11 +126,13 @@ TIP_COVER_TEST_BROWSER="$browser_path" TIP_COVER_BROWSER_SHA256="$browser_sha" \
   node --test scripts/render-tip-subject-cover.test.mjs
 ```
 
-### Couvertures des conseils Clim et Vente
+### Conseils « Sur le terrain »
 
-Les deux titres exacts de `AdvicePhotoOpening.tsx` ont chacun une seule photo admise dans `scripts/tip-v11-registered-photo.mjs`. Les contrôles comparent les textes et les empreintes du fichier d’ouverture et de la couverture. Un autre sujet ne peut pas réutiliser une de ces photos. L’ouverture animée reste dans la vidéo et la couverture PNG est un fichier distinct.
+Le registre `src/compositions/advice-terrain.json` associe chaque titre exact à une seule photographie et à son empreinte. L’ouverture animée et la couverture PNG native utilisent le même registre. Le titre, le texte, les empreintes du fichier et des pixels doivent correspondre au rendu approuvé. Le registre local ne donne aucune autorisation de diffusion.
 
-La recette ci-dessous exerce les deux photos par le chemin de livraison normal V3. Elle simule les médias audio et vidéo, les jetons et les réponses HTTP. Elle vérifie le fichier préparé par le workflow, les trois variantes privées, la confirmation du rapport, la lecture privée du JPEG et le dépôt des octets PNG liés à chaque sujet.
+Le cadre des photos reste libre. Un indicateur animé sous l’illustration marque l’avancement du chapitre. Chaque plan ajoute des repères synchronisés avec la narration, par exemple le trajet, la délimitation schématique de la parcelle ou la date de préavis. Les chiffres illustratifs ne constituent ni un montant ni une mesure. À défaut de photo enregistrée, le moteur conserve les illustrations animées du sujet ou de l’action prononcée. Les sous-titres, le logo et les textes sont positionnés par destination.
+
+La recette ci-dessous exerce toutes les photos par le chemin de livraison normal V3. Elle simule les médias audio et vidéo, les jetons et les réponses HTTP. Elle vérifie le fichier préparé par le workflow, les trois variantes privées, la confirmation du rapport, la lecture privée du JPEG et le dépôt des octets PNG liés à chaque sujet.
 
 ```bash
 TIP_COVER_TEST_BROWSER="$browser_path" TIP_COVER_BROWSER_SHA256="$browser_sha" \
