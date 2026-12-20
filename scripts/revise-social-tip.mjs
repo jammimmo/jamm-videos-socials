@@ -3,6 +3,8 @@ import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import photos from '../src/compositions/advice-terrain.json' with { type: 'json' };
+import { openingFor } from '../src/compositions/AdvicePhotoOpening.tsx';
+import { classifyAdviceStory } from '../src/compositions/TipV11Fr.tsx';
 import { readTipVideo } from './deliver-tip-video.mjs';
 import { renderTipV11 } from './render-tip-v11.mjs';
 import { renderTipV11Destinations } from './render-tip-v11-destinations.mjs';
@@ -72,7 +74,7 @@ function validateSource(result, jobId, target, env) {
     && id.test(s.postId) && /^[a-f0-9]{40}$/.test(s.rendererSha) && s.rendererSha === env.GITHUB_SHA
     && digest.test(s.wavSha256) && digest.test(s.draftSha256) && ['youtube','facebook','instagram'].includes(s.platform)
     && ['raw-source-v1', NORMALIZED_NARRATION_PROCESSING].includes(s.processing ?? 'raw-source-v1')
-    && typeof wavBase64 === 'string' && photos.some(p => p.title === draft?.title)
+    && typeof wavBase64 === 'string' && typeof draft?.title === 'string'
     && typeof draft?.scriptFr === 'string' && draft.scriptFr.length <= 4000, 'source_binding');
   const wav = Buffer.from(wavBase64, 'base64');
   check(wav.length <= 8 * 1024 * 1024 && wav.toString('base64') === wavBase64
@@ -82,6 +84,14 @@ function validateSource(result, jobId, target, env) {
     sourceScriptSha256:sha(draft.scriptFr),
     reviewedNarration:{contract:REVIEWED_NARRATION_CONTRACT, source:'private-attempt', rendererSha:s.rendererSha, sha256:s.wavSha256},
   };
+  // A photo is usable only under its exact reviewed title. In particular a
+  // whitespace/Unicode alias must not bypass the registry via the drawing path.
+  // An illustrated revision needs the same specific subject in the spoken
+  // script and title. A generic diagram is never a replacement for evidence.
+  if (!photos.some(photo => photo.title === spec.title)) {
+    const topic = classifyAdviceStory(spec.title);
+    check(!openingFor(spec.title,'hook') && topic && spec.body.some(sentence => classifyAdviceStory(sentence) === topic), 'source_binding');
+  }
   return {source:s, spec, wav};
 }
 
@@ -102,7 +112,7 @@ export function fastStart(media) {
 }
 
 function firstFrame(videoPath) {
-  // Use the destination's actual opening photo. This guarantees exact framing, including the YouTube master.
+  // Use the destination's actual opening frame, including the YouTube master.
   return execFileSync('ffmpeg', ['-nostdin','-v','error','-xerror','-protocol_whitelist','file','-i',videoPath,
     '-map','0:v:0','-frames:v','1','-c:v','png','-f','image2pipe','pipe:1'], {timeout:30_000,maxBuffer:6*1024*1024});
 }

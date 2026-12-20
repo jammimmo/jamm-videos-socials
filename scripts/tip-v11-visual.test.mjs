@@ -300,6 +300,30 @@ test('catalogue illustrations animate their own geometry without relying on text
   assert.equal(samples.size, Object.keys(cases).length);
 });
 
+test('illustrated openings show the title and a matching moving subject on the first frame without borrowing a photo', () => {
+  for (const [title,topic,mark] of [
+    ['Qui est le propriétaire ?', 'identity','magnify'],
+    ['Bien vérifier son agence', 'identity','magnify'],
+    ['Les reçus à garder', 'costs','clause'],
+    ['3 tests des robinets', 'tap','tap-test'],
+    ['Relever les compteurs', 'utility-connection','meter-needle'],
+    ['La caution avant la visite ?', 'payment','clause'],
+    ['Visite de jour et de nuit', 'day-night-visit','visit-focus'],
+  ]) {
+    for (const id of ['greeting','hook']) {
+      const frame = time => renderToStaticMarkup(React.createElement(GeneralScene, {
+        title,segment:{id,start:0,end:4,text:id==='greeting'?'Salam alikoum !':title},time,
+      }));
+      const first=frame(0);
+      assert.ok(first.includes(`data-illustrated-opening="${topic}"`),title);
+      assert.ok(first.includes(`data-subject-motion="${mark}"`));
+      assert.ok(first.includes(title.replace(/^\d+\s/u,'')));
+      assert.doesNotMatch(first,/guided-step|<image|<img|NaN|Infinity|undefined/);
+      assert.notEqual(first.split('<svg').at(-1),frame(1.1).split('<svg').at(-1),title);
+    }
+  }
+});
+
 test('the voiced action can cut from the main subject to its evidence and back', () => {
   const frame = (id, text) => renderToStaticMarkup(React.createElement(GeneralScene, {
     title: 'Que coûte la clim sur votre facture ?', segment:{id,start:0,end:4,text}, time:2,
@@ -377,7 +401,7 @@ test('sale steps illustrate the actual handle, paint and window checks', () => {
 test('every field cover uses unique locked bytes and exactly the same artwork in motion', async () => {
   const photos = JSON.parse(await readFile(new URL('../src/compositions/advice-terrain.json',import.meta.url),'utf8'));
   const {openingFor, PhotoGraphics} = await import('../src/compositions/AdvicePhotoOpening.tsx');
-  assert.ok(photos.length >= 7);
+  assert.ok(photos.length >= 8);
   for (const field of ['title','asset','sourceVisualSha256']) {
     assert.equal(new Set(photos.map(row => row[field])).size, photos.length);
   }
@@ -409,6 +433,7 @@ test('field scenes animate the narrated check itself without moving the camera, 
     ['Où finit exactement votre terrain ?', 'document cadastral','repérez les bornes','limites du terrain'],
     ['Une auréole au plafond : que vérifier ?', 'la tache','date des dégâts','travaux réalisés'],
     ['Préavis : quand annoncer votre départ ?', 'bail','délai','courrier de départ'],
+    ['Louer meublé ou s’équiper soi-même ?', 'achat des meubles','loyer plus élevé chaque mois','comparer les coûts totaux'],
   ];
   for (const [title,...texts] of samples) {
     const details = new Set();
@@ -435,5 +460,31 @@ test('field scenes animate the narrated check itself without moving the camera, 
     const label = terrainLabelBounds(destination);
     assert.ok(containsBounds(tipV11Playback(destination).bounds,label));
     assert.ok(label[1]>=970 && label[3]+40<=tipV11CaptionMask(destination).bounds[1]);
+  }
+});
+
+test('furnished rental illustrates the approved comparison without invented prices or estimated savings', async () => {
+  const {openingFor} = await import('../src/compositions/AdvicePhotoOpening.tsx');
+  const {terrainFor,TerrainMarks} = await import('../src/compositions/AdviceTerrain.tsx');
+  const title = 'Louer meublé ou s’équiper soi-même ?';
+  const cover = openingFor(title,'greeting');
+  assert.deepEqual(cover.lines,['Meublé','ou vide ?']);
+  assert.equal(cover.detail,'Quel budget prévoir ?');
+  assert.equal(cover.asset,'meuble.png');
+  assert.equal(openingFor('Louer vide ou acheter ?','hook'),undefined);
+  assert.equal(terrainFor(title,{id:'step1',text:'Des fenêtres à vérifier'}),undefined);
+  for (const [id,text,action] of [
+    ['step1','investir dans l’achat de meubles et d’équipements','furnish'],
+    ['step2','un loyer plus élevé chaque mois','monthly-rent'],
+    ['step3','comparer les coûts totaux, en incluant les frais d’équipement et les loyers mensuels','total-expenses'],
+    ['takeaway','en fonction de vos besoins et de votre budget','compare-options'],
+  ]) {
+    const shot = terrainFor(title,{id,text});
+    assert.equal(shot.asset,cover.asset);
+    const frame = t => renderToStaticMarkup(React.createElement(TerrainMarks,{shot,t,p:t/5}));
+    assert.ok(frame(0).includes(`data-motion="${action}"`));
+    assert.notEqual(frame(0),frame(1.2));
+    assert.doesNotMatch(shot.label.join(' ') + frame(1.2),/FCFA|francs|économis|<text[^>]*>\d/u);
+    if (id === 'step3') assert.match(frame(1.2),/>Mobilier<.*>Loyers</u);
   }
 });

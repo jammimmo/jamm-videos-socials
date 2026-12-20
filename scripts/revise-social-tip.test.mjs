@@ -91,6 +91,20 @@ test('a YouTube-only reservation does not cause a Meta render', async()=>{
   await reviseTip({...event,client_payload:{jobId,targets:[targets[1]]}},env,f.net,f.render);
   assert.deepEqual(f.registered,['youtube']);
 });
+test('furniture revision and new illustrated subjects keep the approved voice and destination bindings',async()=>{
+  for (const title of ['Louer meublé ou s’équiper soi-même ?', 'Qui paie les charges locatives ?']) {
+    const f=fixture(v=>{if(v) v.draft.title=title;});
+    await reviseTip(event,env,f.net,f.render);
+    assert.equal(f.renders,1);
+    assert.deepEqual(f.registered,platforms);
+  }
+  for (const title of ['Vérifiez les robinets', '3 clauses à lire', 'Clim trop chère\u202f? 3 indices en visite']) {
+    const f=fixture(v=>{if(v) v.draft.title=title;});
+    await assert.rejects(()=>reviseTip(event,env,f.net,f.render),/source_binding/);
+    assert.equal(f.renders,0);
+    assert.equal(f.registered.length,0);
+  }
+});
 test('refuse unbound or changed source, mismatched narration, unknown photo and mixed jobs before the render',async()=>{
   for(const tamper of [v=>v.source.jobId=id(8),v=>v.source.postId=id(5),v=>v.source.sourceDigest=sha('new'),
     v=>v.source.rendererSha='0'.repeat(40),v=>v.source.draftSha256=sha('altered'),v=>v.source.processing='bad',

@@ -5,7 +5,7 @@ import {AdvicePhotoOpening, openingFor} from './AdvicePhotoOpening';
 import {AdviceTerrain, terrainFor} from './AdviceTerrain';
 import {TipV11Outro} from './TipV11Outro';
 import {ServicesScene, ToolsScene} from './TipV11Project';
-import {WaterIllustration} from './TipV11Water';
+import {FaucetEvidence, WaterIllustration} from './TipV11Water';
 import {captionSampleFrames, containsBounds, geometryArtifactDirectory, mergeBounds, pixelBounds, tipV11CaptionMask,
   tipV11Layout, tipV11Playback, type CaptionCue, type Bounds, type TipV11Destination} from './tip-v11-caption-geometry';
 
@@ -114,13 +114,14 @@ function findCue<T>(text: string | undefined, cues: Cues<T>): T | undefined {
   return focus;
 }
 
-type AdviceVisualStory = IllustratedTopic | 'day-night-visit' | 'utility-connection' | 'remote-purchase' | 'rent-negotiation';
+type AdviceVisualStory = IllustratedTopic | 'day-night-visit' | 'utility-connection' | 'remote-purchase' | 'rent-negotiation' | 'tap';
 export function classifyAdviceStory(title: string): AdviceVisualStory | undefined {
   const folded = foldEditorialText(title);
   if (/\b(?:visite\w*|voir le logement)\b[^.!?]*\b(?:jour (?:et|ou|comme de) nuit|(?:de |la )nuit|le soir|en soiree|au coucher du soleil)\b/u.test(folded)) {
     return 'day-night-visit';
   }
   if (/\b(?:raccorde(?:e?s)?|raccords?|raccordements?|compteurs?|branchements?)\b/u.test(folded)) return 'utility-connection';
+  if (/\brobinets?\b/u.test(folded)) return 'tap';
   if (/\bloyers?\b/u.test(folded) && /\b(?:negoci\w*|arguments?)\b/u.test(folded)) return 'rent-negotiation';
   if (/\b(?:acheter|achat|acheteur)\b/u.test(folded) && /\b(?:a distance|diaspora)\b/u.test(folded)) {
     return 'remote-purchase';
@@ -326,7 +327,11 @@ export function AdviceSubjectVisual({story, title, segment, time, caption}: {
   caption?: string;
 }) {
   const [left, top, right, bottom] = adviceSubjectBounds;
-  const stageProgress = progress((time - segment.start) / Math.max(.1, segment.end - segment.start));
+  const opening = segment.id === 'hook' || segment.id === 'greeting';
+  const elapsed = progress((time - segment.start) / Math.max(.1, segment.end - segment.start));
+  // Never use an empty establishing frame as a native thumbnail. Start the
+  // drawing in its readable state, while the actual action still progresses.
+  const stageProgress = opening && story ? .5 + elapsed*.5 : elapsed;
   let drawing: React.ReactNode;
   if (story === 'day-night-visit') {
     const focus = findCue(caption, visitCues) ?? findCue(segment.text, visitCues) ?? 'compare';
@@ -341,6 +346,8 @@ export function AdviceSubjectVisual({story, title, segment, time, caption}: {
   } else if (story === 'rent-negotiation') {
     const focus = findCue(caption, rentCues) ?? findCue(segment.text, rentCues) ?? 'negotiation';
     drawing = <RentDiagram progress={stageProgress} focus={focus} />;
+  } else if (story === 'tap') {
+    drawing = <FaucetEvidence t={time}/>;
   } else if (story) {
     const step = ({step1: 1, step2: 2, step3: 3, takeaway: 4} as Record<string, number>)[segment.id] ?? 0;
     drawing = <IllustratedScene topic={story} step={step} words={foldEditorialText(segment.text)}
@@ -365,6 +372,19 @@ export function GeneralScene({title, segment, time, caption, story = classifyAdv
   // Body segments contain one complete sentence, up to 200 characters.
   const fontSize = heading.length <= 36 ? 79 : heading.length <= 60 ? 65
     : Math.max(44, Math.min(55, Math.floor(64 - heading.length * .1)));
+  if (opening && story) return <>
+    <div data-fit-region="tip-heading" data-illustrated-opening={story} style={{
+      position:'absolute',left:64,top:377,width:896,color:cream,fontWeight:800,
+      fontSize:heading.length>32?76:86,letterSpacing:-2.6,lineHeight:1.08,overflowWrap:'anywhere',
+    }}>
+      <div style={{display:'flex',alignItems:'center',gap:20,fontSize:31,letterSpacing:1.4,color:light,marginBottom:20}}>
+        <div style={{height:7,width:64+61*smooth(elapsed/.75),borderRadius:4,background:orange}}/>
+        CONSEILS JAMM IMMO
+      </div>
+      {count ? <><span style={{color:light}}>{count}</span>{heading.slice(count.length)}</> : heading}
+    </div>
+    <AdviceSubjectVisual story={story} title={title} segment={segment} time={time} caption={caption} />
+  </>;
   return (
     <>
       <div style={{position: 'absolute', left: 64, top: 316, width: 896}}>
@@ -513,7 +533,7 @@ export const TipV11Fr: React.FC<TipV11FrProps> = ({
       scene = <ToolsScene t={visualTime} start={active.start} end={active.end} />;
     } else {
       const sceneProgress = progress((visualTime - active.start) / Math.max(.1, active.end - active.start));
-      const water = visualTopic === 'water' && !story ? WaterIllustration({
+      const water = visualTopic === 'water' && (!story || (story === 'tap' && !['greeting','hook'].includes(active.id))) ? WaterIllustration({
         id: active.id, text: active.text, progress: sceneProgress,
         caption: caption?.text, captionElapsed: caption ? time - caption.start : undefined,
       }) : null;
