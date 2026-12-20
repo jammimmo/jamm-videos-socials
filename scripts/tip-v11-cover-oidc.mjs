@@ -28,7 +28,7 @@ export async function requestTipSubjectCoverSourceOidc(jobId, attemptToken, sour
   return requestGithubCoverOidc(`urn:jammimmo:tip-v11:subject-cover-source:${binding}`, env, fetchToken);
 }
 
-async function requestGithubCoverOidc(audience, env, fetchToken) {
+export async function requestGithubCoverOidc(audience, env, fetchToken) {
   const url = new URL(env.ACTIONS_ID_TOKEN_REQUEST_URL);
   const bearer = env.ACTIONS_ID_TOKEN_REQUEST_TOKEN;
   if (!bearer || url.protocol !== 'https:' || url.username || url.password || url.port || url.hash
