@@ -11,9 +11,39 @@ const exactFixtureKeys = ['renderer', 'voiceSource', 'alignment', 'captionGeomet
 const destinations = ['facebook', 'instagram', 'tiktok'];
 const exactDestinationKeys = ['width', 'height', 'duration', 'videoFrames', 'captionGeometrySha256',
   'decodedVideoSha256', 'decodedAudioSha256'];
+export const TIP_RUNNER_PARITY_SCHEMA = 'jamm-tip-runner-parity-v5';
+// Matches the already approved Linux x64 executable pinned by Estate Flow's official Chromium installer.
+export const APPROVED_PARITY_BROWSER_SHA256 = '47e823e3a14b431ffa8dc88f97db6a854cd92e04800c01fc765c16a18d393d72';
+const expectedCoverIdentity = {
+  titleSha256: '97e3420edf2247972916f1421c7618c12f737da52760a7da5eed06ae4eb54e3c',
+  sourceVisualSha256: '20258cba2fdebb893ddce36446c67da94130ff9e2008a38343b18c9384c60b6c',
+  sourceVisualPixelsSha256: 'ffdeae9e347789cf0f1a5ae165ce991b3c9d32dbed570669fff30057c7e7662e',
+};
+const expectedCoverObservations = {
+  retryThenStored: 'stored', rawMismatch: 'visual_rejected', pixelMismatch: 'render_unconfirmed', absentApproval: 'not_requested',
+};
+const coverKeys = ['contract', 'browserSha256', ...Object.keys(expectedCoverIdentity), 'coverSha256', 'coverBytes',
+  'width', 'height', 'mime', 'observations', 'retainedArtifact'];
+const exactCoverBytes = ['coverSha256', 'coverBytes'];
+
+function verifySubjectCover(cover, chromiumSha256, lane) {
+  if (!cover || typeof cover !== 'object' || Array.isArray(cover)
+    || Object.keys(cover).length !== coverKeys.length || !coverKeys.every(key => Object.hasOwn(cover, key))
+    || cover.contract !== 'tip-v11-cover-runner-fixture-v1' || cover.browserSha256 !== chromiumSha256
+    || chromiumSha256 !== APPROVED_PARITY_BROWSER_SHA256
+    || !Object.entries(expectedCoverIdentity).every(([key, value]) => cover[key] === value)
+    || typeof cover.coverSha256 !== 'string' || !digest.test(cover.coverSha256)
+    || !Number.isSafeInteger(cover.coverBytes) || cover.coverBytes < 45 || cover.coverBytes > 6 * 1024 * 1024
+    || cover.width !== 1080 || cover.height !== 1920 || cover.mime !== 'image/png' || cover.retainedArtifact !== false
+    || !cover.observations || typeof cover.observations !== 'object' || Array.isArray(cover.observations)
+    || Object.keys(cover.observations).length !== Object.keys(expectedCoverObservations).length
+    || !Object.entries(expectedCoverObservations).every(([key, value]) => cover.observations[key] === value)) {
+    throw new Error(`${lane}: incomplete or invalid offline subject cover evidence`);
+  }
+}
 
 function verifyReceipt(receipt, expectedSha, lane) {
-  if (receipt?.schema !== 'jamm-tip-runner-parity-v4' || receipt.sourceSha !== expectedSha
+  if (receipt?.schema !== TIP_RUNNER_PARITY_SCHEMA || receipt.sourceSha !== expectedSha
     || !digest.test(receipt.lockSha256 ?? '')) throw new Error(`${lane}: invalid or different source receipt`);
   const tools = receipt.toolchain;
   if (!tools || Object.keys(tools).length !== toolchainKeys.length || toolchainKeys.some(key => {
@@ -36,6 +66,7 @@ function verifyReceipt(receipt, expectedSha, lane) {
   if (!Array.isArray(fixture.destinationLayouts) || fixture.destinationLayouts.length !== destinations.length) {
     throw new Error(`${lane}: incomplete destination render evidence`);
   }
+  verifySubjectCover(fixture.subjectCover, tools.chromiumSha256, lane);
   const layouts = new Map(fixture.destinationLayouts.map(layout => [layout?.destination, layout]));
   const pictures = new Set([fixture.decodedVideoSha256]);
   const frames = layouts.get('facebook')?.videoFrames;
@@ -66,6 +97,8 @@ export function compareTipRunnerParity(expectedSha, hosted, mini) {
   for (const key of exactFixtureKeys) {
     if (hosted.fixture[key] !== mini.fixture[key]) differences.push(`fixture.${key}`);
   }
+  const coverDifferences = exactCoverBytes.filter(key => hosted.fixture.subjectCover[key] !== mini.fixture.subjectCover[key]);
+  differences.push(...coverDifferences.map(key => `fixture.subjectCover.${key}`));
   const sameDestinationMediaBytes = {};
   for (const destination of destinations) {
     const hostedLayout = hostedDestinations.get(destination);
@@ -80,6 +113,7 @@ export function compareTipRunnerParity(expectedSha, hosted, mini) {
     status: differences.length ? 'drift' : 'matched',
     differences,
     sameMediaBytes: hosted.fixture.mediaSha256 === mini.fixture.mediaSha256,
+    sameSubjectCoverBytes: coverDifferences.length === 0,
     sameDestinationMediaBytes,
   };
 }

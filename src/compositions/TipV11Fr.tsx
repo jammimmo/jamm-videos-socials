@@ -1,11 +1,13 @@
 import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {AbsoluteFill, Artifact, Audio, Img, staticFile, useCurrentFrame, useDelayRender, useVideoConfig} from 'remotion';
 import {IllustratedScene, illustratedTopic, type IllustratedTopic} from './TipV11Illustrations';
+import {AdvicePhotoOpening, openingFor} from './AdvicePhotoOpening';
+import {AdviceTerrain, terrainFor} from './AdviceTerrain';
 import {TipV11Outro} from './TipV11Outro';
 import {ServicesScene, ToolsScene} from './TipV11Project';
 import {WaterIllustration} from './TipV11Water';
 import {captionSampleFrames, containsBounds, geometryArtifactDirectory, mergeBounds, pixelBounds, tipV11CaptionMask,
-  tipV11Layout, type CaptionCue, type Bounds, type TipV11Destination} from './tip-v11-caption-geometry';
+  tipV11Layout, tipV11Playback, type CaptionCue, type Bounds, type TipV11Destination} from './tip-v11-caption-geometry';
 
 export type TipV11Segment = {id: string; start: number; end: number; text: string};
 export type TipV11FrProps = {
@@ -40,8 +42,7 @@ const fontCss = () => weights.map(weight =>
 // The progress line follows the usable display, curving inside the action
 // buttons rather than disappearing into the edge crop of vertical players.
 export function progressFramePath(destination?: TipV11Destination) {
-  const {safeBounds} = tipV11Layout(destination);
-  const [left, top, right, bottom] = safeBounds ?? [120, 255, 872, 1511];
+  const [left, top, right, bottom] = tipV11Playback(destination).bounds;
   const x = left-33, y = top-36, edge = right+29, foot = bottom+29;
   return `M540 ${y}H958Q987 ${y} 987 ${y+29}V693C987 787 ${edge} 766 ${edge} 862`
     + `V${foot-28}Q${edge} ${foot} ${edge-28} ${foot}H${x+28}Q${x} ${foot} ${x} ${foot-28}`
@@ -59,9 +60,9 @@ function ProgressFrame({value, destination}: {value: number; destination?: TipV1
   );
 }
 
-function Header({signature}: {signature: boolean}) {
+function Header({signature, top}: {signature: boolean; top: number}) {
   return (
-    <div data-fit-region="header" style={{position: 'absolute', left: 64, right: 120, top: 160,
+    <div data-fit-region="header" style={{position: 'absolute', left: 64, right: 120, top,
       display: 'flex', justifyContent: 'space-between', alignItems: 'center'}}>
       <Img src={staticFile('tip-v11/logo.png')} style={{width: 225, height: 98, objectFit: 'contain'}} />
       {!signature && <div style={{fontSize: 34, fontWeight: 600, letterSpacing: -.5, textAlign: 'right', lineHeight: 1.3}}>
@@ -455,6 +456,7 @@ export const TipV11Fr: React.FC<TipV11FrProps> = ({
   title, segments, captions, audio, assistantEnabled, phoneGroups, visualTopic, captionGeometryRunId, destination,
 }) => {
   const layout = tipV11Layout(destination);
+  const playback = tipV11Playback(destination);
   const captionMask = React.useMemo(() => tipV11CaptionMask(destination), [destination]);
   const frame = useCurrentFrame();
   const {fps, durationInFrames} = useVideoConfig();
@@ -494,11 +496,15 @@ export const TipV11Fr: React.FC<TipV11FrProps> = ({
     ?? segments.find(segment => segment.id === 'domain');
   const signature = segments.find(segment => segment.id === 'signature');
   const showSignature = Boolean(signature && time >= signature.start);
+  const photo = !outro || time < outro.start ? openingFor(title, active?.id) : undefined;
+  const terrain = active && (!outro || time < outro.start) ? terrainFor(title, active) : undefined;
   let scene: React.ReactNode = null;
+  let sceneScale = 1;
   if (outro && time >= outro.start) {
     scene = <TipV11Outro time={time} segments={segments} start={outro.start} end={durationInFrames / fps}
-      assistantEnabled={assistantEnabled} phoneGroups={phoneGroups} compactSocials={destination !== undefined} />;
-  } else if (active) {
+      assistantEnabled={assistantEnabled} phoneGroups={phoneGroups} compactSocials={destination !== undefined}
+      headingOffset={playback.sceneOffset} />;
+  } else if (active && !photo && !terrain) {
     // Hold the current drawing across pauses between voice sections.
     const visualTime = Math.max(active.start, Math.min(time, active.end - .001));
     if (active.id === 'services') {
@@ -511,7 +517,12 @@ export const TipV11Fr: React.FC<TipV11FrProps> = ({
         id: active.id, text: active.text, progress: sceneProgress,
         caption: caption?.text, captionElapsed: caption ? time - caption.start : undefined,
       }) : null;
+      if (water) sceneScale = playback.waterScale;
       scene = water ?? <GeneralScene title={title} segment={active} time={visualTime} caption={caption?.text} story={story} />;
+    }
+    if (playback.sceneOffset) {
+      scene = <AbsoluteFill style={{transformOrigin: '512px 315px',
+        transform: `translateY(${playback.sceneOffset}px) scale(${sceneScale})`}}>{scene}</AbsoluteFill>;
     }
   }
 
@@ -519,14 +530,18 @@ export const TipV11Fr: React.FC<TipV11FrProps> = ({
     <AbsoluteFill ref={viewport} style={{fontFamily: 'Poppins, sans-serif', color: cream, background: '#062B73', overflow: 'hidden'}}>
       <style>{fontCss() + '*{box-sizing:border-box}'}</style>
       <AbsoluteFill style={{background: 'radial-gradient(ellipse at 65% 35%,#0B46B6 0%,#062B73 58%,#041D4C 100%)'}} />
+      {photo && <AdvicePhotoOpening cover={photo} time={time} compact={destination === 'tiktok'} />}
+      {terrain && active && <AdviceTerrain shot={terrain} time={time} segment={active} destination={destination}/>}
       <AbsoluteFill style={{transform: `translate(${layout.left}px, ${layout.top}px) scale(${layout.scale})`,
         transformOrigin: 'top left'}}>
-        <Header signature={showSignature} />
+        <Header signature={showSignature} top={playback.headerTop} />
         {scene}
         {caption && <TipCaption text={caption.text} fontsReady={fontsReady} sample={geometrySample} viewport={viewport}
           top={layout.captionTop} safeBounds={destination ? captionMask.bounds : undefined} mask={captionMask.id} />}
       </AbsoluteFill>
-      <ProgressFrame destination={destination} value={progress(frame / Math.max(1, durationInFrames - 1))} />
+      {/* Terrain uses the live chapter line in the lower third. Keep the
+          perimeter rail solely on illustrated scenes, away from the photo. */}
+      {!photo && !terrain && <ProgressFrame destination={destination} value={progress(frame / Math.max(1, durationInFrames - 1))} />}
       {audio && <Audio src={staticFile(audio)} />}
     </AbsoluteFill>
   );

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
+import terrainPhotos from '../src/compositions/advice-terrain.json' with {type:'json'};
 import { createHash } from 'node:crypto';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,6 +10,9 @@ import { deliverTipDestinationAttempt } from './deliver-tip-destination-attempt.
 import { deliverTipDestinations, prepareTipDestinations } from './deliver-tip-destinations.mjs';
 import { buildTipV11RenderManifest, collectTipV11StaticFiles } from './tip-v11-render-manifest.mjs';
 import { tipV11CaptionMask } from '../src/compositions/tip-v11-caption-geometry.ts';
+import { stageTipCoverInput } from './materialize-tip-cover-input.mjs';
+import { inspectTipSubjectVisual, readSealedTipSubjectCover } from './render-tip-subject-cover.mjs';
+import { TIP_V11_BRAND, TIP_V11_SLOGAN } from './tip-v11-contract.mjs';
 
 const jobId = '00000000-0000-4000-8000-000000000011';
 const attempt = '00000000-0000-4000-8000-000000000022';
@@ -213,10 +217,14 @@ test('native delivery confirms the master before variants and the exact private 
     narration_wav_sha256: manifest.narration_wav_sha256, mix_wav_sha256: manifest.mix_wav_sha256,
   }));
   const prepared = prepareTipDestinations({ ...input, masterSha256: sha256 }, env);
-  for (const stop of ['invalid', 'master', 'instagram', 'report', 'no_preflight', 'manual_review', 'none']) {
+  for (const stop of ['invalid', 'master', 'instagram', 'report', 'no_preflight', 'manual_review', 'cover_without_runtime', 'none']) {
     const phases = [];
     const result = await deliverTipDestinationAttempt({ master, sha: sha256, duration: 61,
       report: stop === 'invalid' ? Buffer.from('{}') : report, prepared }, env, {
+      ...(stop === 'cover_without_runtime' && { coverInput: { jobId, postId: jobId, rendererSha: env.GITHUB_SHA,
+        attemptSha256: sha(attempt), title: 'Dakar test', sourceScriptSha256: 'a'.repeat(64), approval: {
+          contract: 'tip-v11-subject-cover-input-v1', sourceVisualSha256: 'b'.repeat(64), sourceVisualPixelsSha256: 'c'.repeat(64),
+        } } }),
       beforeMaster: async () => { phases.push('marked'); },
       fetchToken: async (url) => {
         const audience = url.searchParams.get('audience');
@@ -256,7 +264,100 @@ test('native delivery confirms the master before variants and the exact private 
       report: { result: 'report_unconfirmed', phases: completed },
       no_preflight: { result: 'report_unconfirmed', phases: completed },
       manual_review: { result: 'report_unconfirmed', phases: completed },
+      cover_without_runtime: { result: 'confirmed', phases: completed },
       none: { result: 'confirmed', phases: completed },
     }[stop]);
   }
 });
+
+// The standard dispatch suite runs before Chromium is installed. The pinned
+// browser suite also exercises the registered photos through the actual delivery
+// functions. Only the voice/video fixture, identity provider and HTTP are fake.
+if (process.env.TIP_COVER_TEST_BROWSER) {
+  for (const {title,asset} of terrainPhotos) test('reviewed V3 dispatch delivers the exact subject PNG after all variants: ' + title, async t => {
+    const input = await fixture(t, 61);
+    const directory = await realpath(input.directory);
+    const root = fileURLToPath(new URL('../', import.meta.url));
+    const browser = { browserExecutable: process.env.TIP_COVER_TEST_BROWSER, browserSha256: process.env.TIP_COVER_BROWSER_SHA256 };
+    const photo = await readFile(join(root, 'public', 'tip-v11', asset));
+    const identity = await inspectTipSubjectVisual({ visualBytes: photo, ...browser });
+    const postId = '00000000-0000-4000-8000-000000000044';
+    const master = Buffer.from('000000186674797069736f6d0000020069736f6d6d703432', 'hex');
+    const masterPath = join(directory, 'tip-' + jobId + '.mp4');
+    const radio = Buffer.from('Synthetic narration bytes only');
+    const raw = join(directory, 'synthetic-voice.wav');
+    await writeFile(masterPath, master);
+    await writeFile(raw, radio);
+    const localEnv = { ...env, RUNNER_TEMP: directory, GITHUB_ENV: join(directory, 'env'),
+      GITHUB_EVENT_PATH: join(directory, 'dispatch.json'), TIP_COVER_PRIVATE_ATTEMPT_SOURCE: 'true',
+      TIP_COVER_BROWSER_EXECUTABLE: browser.browserExecutable, TIP_COVER_BROWSER_SHA256: browser.browserSha256 };
+    const body = [
+      'Ce texte est destiné uniquement au test de la chaîne de livraison des couvertures.',
+      'La photo choisie doit correspondre au sujet exact de la vidéo de démonstration.',
+      'La première image doit rester lisible dans les deux formats de consultation.',
+      'Le rapport éditorial doit être confirmé avant la livraison de la couverture.',
+      'Le contrôle compare le titre et les empreintes des fichiers de référence.',
+    ];
+    const script = body.join(' ');
+    const payload = {
+      contract: 'jamm-tip-render-v3-reviewed-narration',
+      job: { id: jobId, postId, hookId: attempt, family: 'advice', creativeTier: 'proven' },
+      content: { title, scriptFr: script, voice: 'Algenib', caption: 'Test hors ligne', hashtags: [] },
+      delivery: { uploadUrl, callbackUrl: env.TIP_CALLBACK_URL, callbackToken: token },
+      evidence: { brandContract: TIP_V11_BRAND, campaignSignature: TIP_V11_SLOGAN, mediaStorageMode: 'job_owned_v1',
+        destinationMediaContract: 'tip-v11-destination-manifest-v1',
+        reviewedNarration: { contract: 'tip-v11-reviewed-narration-v1', source: 'private-attempt',
+          rendererSha: env.GITHUB_SHA, sha256: sha(radio) },
+        adviceCover: { contract: 'tip-v11-subject-cover-input-v1', sourceVisualSha256: identity.sourceVisualSha256,
+          sourceVisualPixelsSha256: identity.sourceVisualPixelsSha256 } },
+    };
+    await writeFile(localEnv.GITHUB_EVENT_PATH, JSON.stringify({ client_payload: payload }));
+    assert.equal(await stageTipCoverInput(localEnv), 'prepared');
+    const envInput = (await readFile(localEnv.GITHUB_ENV, 'utf8')).trim();
+    assert.match(envInput, /^TIP_COVER_INPUT_FILE=/);
+    localEnv.TIP_COVER_INPUT_FILE = envInput.slice('TIP_COVER_INPUT_FILE='.length);
+    const manifest = await buildTipV11RenderManifest({ inventory: await collectTipV11StaticFiles(root),
+      plan: { title, script, body, segments: [], assistantEnabled: false, visualTopic: 'general' },
+      sourceScriptSha256: sha(script), voiceSource: 'reviewed-bundle', reviewedNarrationSha256: sha(radio),
+      raw, normalized: raw, mix: raw, alignment: raw, props: raw, mp4: masterPath });
+    const manifestBytes = Buffer.from(JSON.stringify(manifest));
+    await writeFile(join(directory, 'tip-' + jobId + '.manifest.json'), manifestBytes);
+    const report = Buffer.from(JSON.stringify({
+      contract: 'tip-v11-fr-objective-media-evidence-v1', alignment_provenance: '0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf',
+      media_shape: { passed: true }, audio_waveform: { passed: true }, sampled_frame_ocr: { passed: true },
+      media_sha256: sha(master), media_bytes: master.length, render_manifest_sha256: sha(manifestBytes),
+      render_manifest_b64: manifestBytes.toString('base64'), alignment_sha256: manifest.alignment_sha256,
+      narration_wav_sha256: manifest.narration_wav_sha256, mix_wav_sha256: manifest.mix_wav_sha256,
+    }));
+    const prepared = prepareTipDestinations({ ...input, masterSha256: sha(master) }, localEnv);
+    const phases = [];
+    const result = await deliverTipDestinationAttempt({ master, sha: sha(master), duration: 61, report, prepared }, localEnv, {
+      renderDirectory: directory, beforeMaster: async () => phases.push('start'),
+      fetchToken: async () => Response.json({ value: 'fixture.oidc.token' }),
+      request: async (url, options) => {
+        const destination = url.searchParams.get('destination');
+        const action = url.searchParams.get('action');
+        phases.push(destination || action || 'master');
+        if (destination) return receipt(url, options);
+        if (url.pathname.endsWith('/upload')) return Response.json({ ok: true, jobId, status: 'succeeded', attached: true });
+        if (action === 'tip-v11-report') return new Response(null, { status: 204, headers: { 'X-Tip-Editorial-Preflight': 'recorded' } });
+        assert.equal(options.headers['X-Tip-Workflow-OIDC'], 'fixture.oidc.token');
+        if (action === 'tip-v11-cover-source') {
+          assert.equal(options.headers['X-Tip-Source-Visual-Sha256'], sha(photo));
+          return new Response(photo, { headers: { 'Content-Type': identity.mime, 'Content-Length': String(photo.length) } });
+        }
+        assert.equal(action, 'tip-v11-cover');
+        const sealed = readSealedTipSubjectCover(options.body, Buffer.from(options.headers['X-Tip-Cover-Receipt']));
+        assert.ok(sealed);
+        const proof = sealed.receipt;
+        assert.deepEqual([proof.job_id, proof.post_id, proof.master_sha256, proof.title_sha256, proof.source_script_sha256,
+          proof.render_manifest_sha256, proof.source_visual_sha256, proof.source_visual_pixels_sha256, proof.cover_sha256],
+        [jobId, postId, sha(master), sha(title), sha(script), sha(manifestBytes), sha(photo), identity.sourceVisualPixelsSha256, sha(options.body)]);
+        t.diagnostic(asset + ' → ' + proof.cover_sha256);
+        return Response.json({ ok: true, jobId, postId, sha256: proof.cover_sha256, stored: true });
+      },
+    });
+    assert.equal(result, 'confirmed');
+    assert.deepEqual(phases, ['start', 'master', ...destinations, 'tip-v11-report', 'tip-v11-cover-source', 'tip-v11-cover']);
+  });
+}

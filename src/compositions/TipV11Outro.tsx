@@ -57,19 +57,19 @@ function SocialSymbol({platform}: {platform: typeof networks[number][0]}) {
   </svg>;
 }
 
-function AssistantDemo({time, start, end}: {time: number; start: number; end: number}) {
+function AssistantDemo({time, start, end, offset}: {time: number; start: number; end: number; offset: number}) {
   const show = ease((time - start) / .32);
   const promptIndex = Math.min(prompts.length - 1, Math.floor(clamp((time - start) / Math.max(.1, end - start)) * prompts.length));
   const prompt = prompts[promptIndex];
   const exampleTime = (time - start) - promptIndex * (end - start) / prompts.length;
   const exampleReveal = ease(Math.max(0, exampleTime) / .25);
   return (
-    <div style={{...content, top: 310, opacity: show, transform: `translateY(${14 * (1 - show)}px)`}}>
-      <div style={{fontSize: 33, fontWeight: 600, color: muted, letterSpacing: 1.2}}>UNE QUESTION ?</div>
-      <div style={{fontSize: 72, lineHeight: 1.15, fontWeight: 800, letterSpacing: -2, marginTop: 18}}>
+    <div style={{...content, top: 310 + offset, opacity: show, transform: `translateY(${14 * (1 - show)}px)`}}>
+      <div style={{fontSize: 33, fontWeight: 600, color: muted, letterSpacing: 1.2, lineHeight: offset ? 1.2 : undefined}}>UNE QUESTION ?</div>
+      <div style={{fontSize: 72, lineHeight: 1.15, fontWeight: 800, letterSpacing: -2, marginTop: offset ? 6 : 18}}>
         Assistant <span style={{color: light}}>Jamm</span>
       </div>
-      <div style={{display: 'flex', alignItems: 'center', gap: 24, minHeight: 122, marginTop: 34, padding: '18px 28px',
+      <div style={{display: 'flex', alignItems: 'center', gap: 24, minHeight: 122, marginTop: offset ? 14 : 34, padding: offset ? '12px 28px' : '18px 28px',
         border: `2px solid ${edge}`, borderRadius: 24, background: navy}}>
         <div data-fit-region="assistant-example" style={{
           flex: '1 1 0', minWidth: 0, fontSize: 40, lineHeight: 1.2, fontWeight: 700,
@@ -86,7 +86,7 @@ function AssistantDemo({time, start, end}: {time: number; start: number; end: nu
   );
 }
 
-export function TipV11Outro({time, start, end, segments, assistantEnabled, phoneGroups, compactSocials}: {
+export function TipV11Outro({time, start, end, segments, assistantEnabled, phoneGroups, compactSocials, headingOffset = 0}: {
   time: number;
   start: number;
   end: number;
@@ -94,6 +94,7 @@ export function TipV11Outro({time, start, end, segments, assistantEnabled, phone
   assistantEnabled: boolean;
   phoneGroups?: TipV11FrProps['phoneGroups'];
   compactSocials?: boolean;
+  headingOffset?: number;
 }) {
   const get = (id: string) => segments.find(segment => segment.id === id);
   const domain = get('domain')?.start ?? start;
@@ -112,15 +113,15 @@ export function TipV11Outro({time, start, end, segments, assistantEnabled, phone
   return (
     <div style={{position: 'absolute', inset: 0, color: cream, pointerEvents: 'none'}}>
       {assistant && time >= assistant.start && time < signature && (
-        <AssistantDemo time={time} start={assistant.start} end={signature} />
+        <AssistantDemo time={time} start={assistant.start} end={signature} offset={headingOffset} />
       )}
       {!assistant && time < signature && (
-        <div style={{...content, top: 345, fontSize: 80, fontWeight: 800, lineHeight: 1.15}}>
+        <div style={{...content, top: 345 + headingOffset, fontSize: 80, fontWeight: 800, lineHeight: 1.15}}>
           Contactez<br/><span style={{color: light}}>Jamm Immo.</span>
         </div>
       )}
       {time >= signature && (
-        <div data-fit-region="outro-signature" style={{...content, top: 315, opacity: appear(signature)}}>
+        <div data-fit-region="outro-signature" style={{...content, top: 315 + headingOffset, opacity: appear(signature)}}>
           <div style={{fontSize: 45, lineHeight: 1.25, color: muted, fontWeight: 600, marginBottom: 28}}>À bientôt !</div>
           <div style={{fontSize: 86, lineHeight: 1.1, letterSpacing: -2.6, fontWeight: 800}}>
             Kër gu baax,<br/><span style={{color: light}}>xel mu dal !</span>

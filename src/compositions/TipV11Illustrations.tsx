@@ -305,6 +305,45 @@ const detail: Record<IllustratedTopic, readonly [number,number]> = {
   insurance:[481,228], contract:[309,169], identity:[332,119],
 };
 
+// Show the defect itself in close-up. Keep the room cutaway for a window.
+function InspectionDetail(shot: Shot) {
+  const {p, words} = shot;
+  const swing = Math.sin(4 * Math.PI * p);
+  if (/\bpoignees?\b/.test(words)) {
+    return <g data-inspection="handle">
+      <rect width="700" height="428" fill="url(#jam-paper)"/>
+      <path d="M0 0H533V428H0Z" fill={sea}/>
+      <path d="M50 0V428M435 0V428M522 0V428" stroke={cobalt} strokeWidth="12"/>
+      <rect x="492" y="136" width="52" height="165" rx="8" fill={ink} />
+      <rect x="508" y="189" width={48-20*ease(p*3)} height="45" rx="6" fill={paper}/>
+      <circle cx="247" cy="209" r="97" fill={ink} stroke={sun} strokeWidth="6" strokeDasharray="32 12"/>
+      <circle cx="247" cy="209" r="68" fill={sand} stroke={sun} strokeWidth="10"/>
+      <g data-subject-motion="handle" transform={`rotate(${swing*8} 247 209)`}>
+        <path d="M247 209H437" stroke={ink} strokeWidth="62" strokeLinecap="round"/>
+        <path d="M247 206H437" stroke={sun} strokeWidth="50" strokeLinecap="round"/>
+        <path d="M245 193H435" stroke={paper} strokeWidth="8" strokeLinecap="round"/>
+      </g>
+      <path d="M395 142l26-26 26 26M395 280l26 26 26-26" stroke={paper} strokeWidth="10" fill="none"/>
+    </g>;
+  }
+  if (/\bpeinture\b/.test(words)) {
+    return <g data-inspection="paint">
+      <rect width="700" height="428" fill="url(#jam-paper)"/>
+      <path d="M0 0H265L188 428H0Z" fill={cobalt}/>
+      <path d="M176 0H206L137 428H107Z" fill={sea}/>
+      <path d="M345 109l48 30 26-17 59 46-26 21 4 68-38-26-50 50 11-62-56-45 37-22Z" fill="#AF8B64"/>
+      <path d="M323 174l40 6 38 48-22-9Z" fill={paper}/>
+      <path d="M404 148l15-26 26 22-14 29Z" fill={sand}/>
+      <path d="M690 0H500L240 428H422Z" fill={paper} opacity=".38"
+        transform={`translate(${(ease(p)-.5)*420} 0)`}/>
+      <circle data-subject-motion="paint" cx="403" cy="199" r="126" fill="none" stroke={sun}
+        strokeWidth="10" strokeLinecap="round" pathLength="1" strokeDasharray={`${ease(p*1.55)} 2`}/>
+    </g>;
+  }
+  return <Room {...shot}/>;
+}
+
+
 export function shotTopic(topic: IllustratedTopic, words: string, step: number): IllustratedTopic {
   if (step < 1 || step > 3) return topic;
   // An evidence cutaway only appears when the sentence asks about that item.
@@ -323,6 +362,7 @@ export function IllustratedScene({topic: subject, p, t, step, words}: Shot) {
   const scene = ['parking','rain','lighting','route','storefront'].includes(topic) ? <Street {...shot}/>
     : ['boundary','construction'].includes(topic) ? <Plot {...shot}/>
     : ['insurance','identity','costs','payment','contract'].includes(topic) ? <Papers {...shot}/>
+    : topic === 'inspection' && step >= 1 && step <= 3 ? <InspectionDetail {...shot}/>
     : <Room {...shot}/>;
   const [x,y] = detail[topic];
   const zoom = 1 + [0, .24*ease(p), .42-.22*ease(p), .13+.2*ease(p), 0][step];

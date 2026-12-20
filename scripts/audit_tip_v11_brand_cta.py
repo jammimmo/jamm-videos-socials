@@ -15,14 +15,14 @@ MASK_BOUNDS = (120, 255, 870, 1511)
 LOGO_SHA256 = '15f03f17e635c11c1d0c8087ee12e9f1176668c4f61c89ddc05644c740f4c34e'
 WIDTH, HEIGHT, FPS = 1080, 1920, 30
 LOGO_WIDTH, LOGO_HEIGHT = 176, 78
-LOGO_CROP = (126, 250, 346, 370)
+LOGO_CROP = (126, 338, 346, 458)
 MAX_LOGO_MEAN_ERROR_MILLI = 22000
 MAX_LOGO_TILE_ERROR_MILLI = 35000
 MIN_OCR_CONFIDENCE_MILLI = 60000
 # Fixed search windows from the 1080x1920 safe-feed fixture. Exact recognized
 # word boxes, rather than these crops, are compared with the versioned mask.
 OCR_TARGETS = {
-    'cta_heading': ((128, 406, 730, 568), 6, 'Contactez Jamm Immo'),
+    'cta_heading': ((128, 462, 730, 624), 6, 'Contactez Jamm Immo'),
     'domain': ((130, 710, 690, 814), 7, 'jammimmo.com'),
     'whatsapp': ((128, 967, 678, 1031), 7, 'WhatsApp appels messages'),
     'phone': ((128, 906, 706, 964), 7, '+221 76 944 48 49'),
@@ -127,7 +127,7 @@ def logo_check(frame, samples, painted):
         mean = round(sum(totals) * 1000 / sum(counts))
         worst = max(round(total * 1000 / count) for total, count in zip(totals, counts) if count >= 24)
         return mean, worst
-    # The observed asset box begins at (137,263). Search only its pinned local
+    # The observed asset box begins at (137,351). Search only its pinned local
     # vicinity. Compare several parts of the pattern to catch partial occlusion.
     mean, worst, x, y = min((*errors(x, y), x, y) for x in range(7, 16) for y in range(9, 18))
     bounds = (left + x + painted[0], top + y + painted[1], left + x + painted[2], top + y + painted[3])

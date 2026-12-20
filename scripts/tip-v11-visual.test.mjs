@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { registeredTipPhoto } from './tip-v11-registered-photo.mjs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { adviceSubjectBounds, classifyAdviceStory, fitTipV11Caption, GeneralScene, progressFramePath } from '../src/compositions/TipV11Fr.tsx';
-import { CAPTION_GEOMETRY_MASK, captionSampleFrames, containsBounds, pixelBounds, tipV11CaptionMask, tipV11Layout } from '../src/compositions/tip-v11-caption-geometry.ts';
+import { CAPTION_GEOMETRY_MASK, captionSampleFrames, containsBounds, pixelBounds, tipV11CaptionMask, tipV11Layout, tipV11Playback } from '../src/compositions/tip-v11-caption-geometry.ts';
 import { summarizeCaptionGeometry } from './tip-v11-caption-geometry.mjs';
 import { renderTipV11Destinations } from './render-tip-v11-destinations.mjs';
 
@@ -89,12 +91,13 @@ test('the priority graphic follows the narrated instruction and fits above capti
   assert.doesNotMatch(scene, /Justificatif de raccordement/u);
   for (const destination of ['tiktok', 'instagram', 'facebook']) {
     const {left, top, scale, captionTop, safeBounds} = tipV11Layout(destination);
+    const {sceneOffset} = tipV11Playback(destination);
     const [x1, y1, x2, y2] = adviceSubjectBounds;
     assert.ok(containsBounds(safeBounds, [
-      Math.floor(left + x1 * scale), Math.floor(top + y1 * scale),
-      Math.ceil(left + x2 * scale), Math.ceil(top + y2 * scale),
+      Math.floor(left + x1 * scale), Math.floor(top + (y1 + sceneOffset) * scale),
+      Math.ceil(left + x2 * scale), Math.ceil(top + (y2 + sceneOffset) * scale),
     ]));
-    assert.ok(y2 < captionTop);
+    assert.ok(y2 + sceneOffset < captionTop);
   }
 });
 
@@ -115,8 +118,10 @@ test('destination layouts reserve space for overlays and reject unknown profiles
   assert.throws(() => tipV11Layout('constructor'), /unknown/i);
   assert.deepEqual(tipV11Layout(), { left: 84, top: 135, scale: .8, captionTop: 1570 });
 
-  for (const { left, top, scale, captionTop, safeBounds } of layouts) {
-    for (const [x1, y1, x2, y2] of [[64, 160, 960, 258], [64, captionTop, 960, captionTop + 146]]) {
+  for (const destination of ['tiktok', 'instagram', 'facebook']) {
+    const {left, top, scale, captionTop, safeBounds} = tipV11Layout(destination);
+    const {headerTop} = tipV11Playback(destination);
+    for (const [x1, y1, x2, y2] of [[64, headerTop, 960, headerTop + 98], [64, captionTop, 960, captionTop + 146]]) {
       const bounds = [Math.floor(left + x1 * scale), Math.floor(top + y1 * scale),
         Math.ceil(left + x2 * scale), Math.ceil(top + y2 * scale)];
       assert.ok(containsBounds(safeBounds, bounds), `Out of layout: ${bounds}`);
@@ -124,6 +129,33 @@ test('destination layouts reserve space for overlays and reject unknown profiles
   }
   assert.ok(layouts[0].safeBounds[2] < layouts[1].safeBounds[2]);
   assert.ok(layouts[0].safeBounds[3] < layouts[1].safeBounds[3]);
+});
+
+test('the shared master and both Meta feeds preserve the full stroke, header, artwork and caption in a centered 4:5 crop', () => {
+  const feed = [24, 285 + 24, 1080 - 24, 1635 - 24];
+  for (const [destination, originalScale, captionMask] of [
+    [undefined, .8, [120, 1360, 872, 1511]],
+    ['instagram', .84, [130, 1391, 910, 1520]],
+    ['facebook', .81, [135, 1389, 885, 1520]],
+  ]) {
+    const {left, top, scale, captionTop} = tipV11Layout(destination);
+    const {bounds, headerTop, sceneOffset, waterScale} = tipV11Playback(destination);
+    const [l, t, r, b] = bounds;
+    assert.equal(scale, originalScale);
+    assert.deepEqual(tipV11CaptionMask(destination).bounds, captionMask);
+    // Include the 6px orange stroke and the 987px right-hand curve.
+    assert.ok(containsBounds(feed, [l - 33 - 3, t - 36 - 3, 987 + 3, b + 29 + 3]));
+    assert.ok(containsBounds(bounds, [Math.floor(left + 64 * scale), Math.floor(top + headerTop * scale),
+      Math.ceil(left + 960 * scale), Math.ceil(top + (headerTop + 98) * scale)]));
+    assert.ok(containsBounds(feed, bounds));
+    assert.ok(r + 29 < 987);
+    assert.ok(headerTop + 98 + 12 <= 310 + sceneOffset);
+    assert.ok(1425 + sceneOffset + 12 <= captionTop, 'tools clear the fixed caption card');
+    assert.ok(315 + (1491 - 315) * waterScale + sceneOffset + 16 <= captionTop, 'water note clears the card');
+    assert.ok(containsBounds(captionMask, [Math.floor(left + 64 * scale), Math.floor(top + captionTop * scale),
+      Math.ceil(left + 960 * scale), Math.ceil(top + (captionTop + 146) * scale)]));
+  }
+  assert.deepEqual(tipV11Playback('tiktok'), {bounds: [110, 255, 830, 1420], headerTop: 160, sceneOffset: 0, waterScale: 1});
 });
 
 test('destination export rules reject duplicates and long Facebook clips before reading audio', async () => {
@@ -290,12 +322,118 @@ test('each profile has a curved progress rail outside legible content', () => {
   const paths = new Set(profiles.map(progressFramePath));
   assert.equal(paths.size, profiles.length);
   for (const destination of profiles) {
-    const layout = tipV11Layout(destination);
-    const [left, top, right, bottom] = layout.safeBounds ?? [120, 255, 872, 1511];
+    const [left, top, right, bottom] = tipV11Playback(destination).bounds;
     const path = progressFramePath(destination);
     assert.ok(path.startsWith(`M540 ${top-36}`));
     assert.ok(path.includes(`C987 787 ${right+29} 766 ${right+29} 862`));
     assert.ok(path.includes(`Q${left-33} ${bottom+29} `));
     assert.ok(left > 33 && top > 36 && right+29 < 987 && bottom+29 < 1920);
+  }
+});
+
+test('the two published headlines open on distinct complete photographs and keep the narrated steps', async () => {
+  const {openingFor, PhotoGraphics} = await import('../src/compositions/AdvicePhotoOpening.tsx');
+  const clim = 'Clim trop chère ? 3 indices en visite';
+  const vente = '3 défauts à repérer avant de vendre';
+  const photos = [openingFor(clim, 'greeting'), openingFor(vente, 'hook')];
+  assert.deepEqual(photos.map(p => p.asset), ['clim-dakar.jpg', 'poignee-vente.jpg']);
+  assert.equal(openingFor(clim.replace(' ?', '\u202f?'), 'hook'), photos[0]);
+  const digests = await Promise.all(photos.map(async p =>
+    createHash('sha256').update(await readFile(new URL('../public/tip-v11/' + p.asset, import.meta.url))).digest('hex')));
+  for (const [i, title] of [clim, vente].entries()) {
+    const {kind, lines, detail} = photos[i];
+    assert.deepEqual(registeredTipPhoto(title.replace(' ?', '\u202f?'), digests[i]),
+      {sourceVisualSha256: digests[i], kind, lines, detail});
+    assert.throws(() => registeredTipPhoto(title, digests[1-i]), /Wrong photo/);
+    assert.throws(() => registeredTipPhoto(title.replace('3','5'), digests[i]), /reserved/);
+    assert.throws(() => registeredTipPhoto('Autre sujet', digests[i]), /reserved/);
+  }
+  assert.equal(registeredTipPhoto('Autre sujet', 'a'.repeat(64)), undefined);
+  for (const name of [clim,vente]) {
+    assert.equal(openingFor(name,'step1'), undefined);
+    assert.equal(openingFor(name,'domain'), undefined);
+    assert.equal(openingFor(name.replace('3','5'),'hook'), undefined);
+  }
+  for (const cover of photos) {
+    const frame = time => renderToStaticMarkup(React.createElement(PhotoGraphics, {cover, time}));
+    const first = frame(0);
+    for (const piece of [...cover.lines, cover.detail]) assert.ok(first.includes(piece));
+    assert.notEqual(first, frame(.7));
+  }
+});
+
+test('sale steps illustrate the actual handle, paint and window checks', () => {
+  const title = '3 défauts à repérer avant de vendre';
+  for (const [id, text, marker] of [['step1','Les poignées qui ont du jeu','handle'],
+    ['step2','La peinture s’écaille','paint'],['step3','Refermez les fenêtres','window']]) {
+    const frame = time => renderToStaticMarkup(React.createElement(GeneralScene, {
+      title, time, segment:{start:0,end:5,id,text},
+    }));
+    assert.ok(frame(1).includes(`data-subject-motion="${marker}"`));
+    assert.notEqual(frame(.5),frame(1.5));
+  }
+});
+
+test('every field cover uses unique locked bytes and exactly the same artwork in motion', async () => {
+  const photos = JSON.parse(await readFile(new URL('../src/compositions/advice-terrain.json',import.meta.url),'utf8'));
+  const {openingFor, PhotoGraphics} = await import('../src/compositions/AdvicePhotoOpening.tsx');
+  assert.ok(photos.length >= 7);
+  for (const field of ['title','asset','sourceVisualSha256']) {
+    assert.equal(new Set(photos.map(row => row[field])).size, photos.length);
+  }
+  for (const row of photos) {
+    const {title,asset,sourceVisualSha256,lines,detail,kind,marker} = row;
+    assert.match(asset,/^[a-z-]+\.(?:jpg|png)$/u);
+    const bytes = await readFile(new URL('../public/tip-v11/' + asset, import.meta.url));
+    assert.equal(createHash('sha256').update(bytes).digest('hex'),sourceVisualSha256);
+    const cover = openingFor(title,'hook');
+    assert.deepEqual(cover, row);
+    assert.deepEqual(registeredTipPhoto(title, sourceVisualSha256), {sourceVisualSha256,kind,lines,detail,...(marker && {marker})});
+    assert.throws(()=>registeredTipPhoto('Titre différent',sourceVisualSha256),/reserved/);
+    for (const compact of [true,false]) {
+      const frame = time => renderToStaticMarkup(React.createElement(PhotoGraphics,{cover,compact,time}));
+      const first = frame(0);
+      for (const piece of [...lines,detail]) assert.ok(first.includes(piece));
+      assert.notEqual(first,frame(.7));
+    }
+  }
+});
+
+test('field scenes animate the narrated check itself without moving the camera, text or progress bar', async () => {
+  const {terrainFor, TerrainMarks, terrainLabelBounds} = await import('../src/compositions/AdviceTerrain.tsx');
+  const samples = [
+    ['Clim trop chère ? 3 indices en visite','factures anonymisées','puissance du climatiseur','joints des fenêtres'],
+    ['3 défauts à repérer avant de vendre','poignées de porte','peinture qui s’écaille','fenêtres'],
+    ['Comment est éclairée votre rue le soir ?', 'lampadaires','chemin à pied','heures de retour'],
+    ['Combien dure vraiment votre trajet ?', 'itinéraire','temps de trajet','comparez vos trajets'],
+    ['Où finit exactement votre terrain ?', 'document cadastral','repérez les bornes','limites du terrain'],
+    ['Une auréole au plafond : que vérifier ?', 'la tache','date des dégâts','travaux réalisés'],
+    ['Préavis : quand annoncer votre départ ?', 'bail','délai','courrier de départ'],
+  ];
+  for (const [title,...texts] of samples) {
+    const details = new Set();
+    for (const [index,text] of texts.entries()) {
+      const segment = {id:'step'+(index+1),text,start:2,end:7};
+      const shot = terrainFor(title,segment);
+      assert.ok(shot,title+' '+text);
+      assert.equal(shot.number,index+1);
+      const [x,y,zoom] = shot.camera;
+      assert.ok(x<=0 && x+zoom*1080>=1080 && y<=136 && y+zoom*1620>=1490);
+      const frame = t => renderToStaticMarkup(React.createElement('svg',{},React.createElement(TerrainMarks,{shot,t,p:t/5})));
+      const early = frame(.7), late=frame(3.4);
+      assert.doesNotMatch(early,/NaN|undefined|Infinity|<image|<foreignObject|https?:/);
+      assert.equal(early,frame(.7));
+      assert.notEqual(early,late,title+' '+text);
+      details.add(shot.field?.detail??shot.detail);
+    }
+    assert.equal(details.size,3,title);
+    assert.equal(terrainFor(title,{id:'domain',text:''}),undefined);
+    assert.equal(terrainFor(title+' bis',{id:'step1',text:texts[0]}),undefined);
+  }
+  assert.equal(terrainFor(samples[0][0],{id:'step1',text:'Un autre sujet'}), undefined);
+  for (const destination of [undefined,'facebook','instagram','tiktok']) {
+    const label = terrainLabelBounds(destination);
+    assert.ok(containsBounds(tipV11Playback(destination).bounds,label));
+    assert.ok(label[1]>=970 && label[3]+40<=tipV11CaptionMask(destination).bounds[1]);
   }
 });
