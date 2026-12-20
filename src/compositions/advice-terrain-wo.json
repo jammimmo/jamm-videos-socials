@@ -1,0 +1,248 @@
+[
+  {
+    "kind": "rue",
+    "titleFr": "Comment est éclairée votre rue le soir ?",
+    "titleWo": "Ndax sa mbedd leer na guddi ?",
+    "segments": [
+      {
+        "id": "hook",
+        "fr": "Vous vous demandez si votre futur quartier est sûr le soir, comment l'évaluer avant de vous installer?",
+        "wo": "Balaa ngay toxu, naka ngay xame ndax gox bi wóor na guddi ?"
+      },
+      {
+        "id": "step1",
+        "fr": "Vérifiez si les lampadaires sont bien présents et fonctionnels pour un éclairage suffisant.",
+        "wo": "Seetal ndax làmpi mbedd yi dañuy tàkk te di leeral yoon wi bu baax."
+      },
+      {
+        "id": "step2",
+        "fr": "Observez si des agents de sécurité ou des gardiens sont présents dans le quartier pour surveiller les lieux.",
+        "wo": "Xoolal it ndax am na ay nit ñuy sàmm gox bi."
+      },
+      {
+        "id": "step3",
+        "fr": "Échangez avec vos futurs voisins pour avoir leur ressenti sur la sécurité du quartier la nuit.",
+        "wo": "Laajal ñi nga nar a dëkkal ndax dañuy dox ci jàmm guddi."
+      },
+      {
+        "id": "takeaway",
+        "fr": "En évaluant ces éléments, vous pourrez choisir un quartier qui correspond à vos besoins de sécurité.",
+        "wo": "Loolu dina la dimbali nga tànn gox bu méngoo ak li ngay wut."
+      }
+    ],
+    "descriptionWo": "Bu guddee, ndax sa mbedd dafa leer ? Seetal làmp yi, xool ñiy sàmm gox bi te waxtaan ak ñi dëkk fa.",
+    "commentWo": "👋 Yaw nag, boo bëggee toxu, lan ngay laaj ñi dëkk ci gox bi ngir xam ni guddi gi di deme ?",
+    "hashtagsWo": [
+      "#JammImmo",
+      "#Dakar",
+      "#Senegal",
+      "#Wolof",
+      "#SaGox"
+    ]
+  },
+  {
+    "kind": "trajet",
+    "titleFr": "Combien dure vraiment votre trajet ?",
+    "titleWo": "Yoon wi, ñaata waxtu lay jël ?",
+    "segments": [
+      {
+        "id": "hook",
+        "fr": "Vous vous demandez si votre futur logement est bien situé pour votre travail.",
+        "wo": "Ndax sa kër gu bees dina la yombal dem sa liggéey ?"
+      },
+      {
+        "id": "step1",
+        "fr": "Faites le trajet aux heures de pointe pour tester les embouteillages à Dakar.",
+        "wo": "Ci Ndakaaru, jaaral ci yoon wi ci waxtu yi oto yi gën a bari."
+      },
+      {
+        "id": "step2",
+        "fr": "Prenez note des axes routiers et des transports en commun disponibles sur votre parcours.",
+        "wo": "Bindal yoon yi nga mën a jaar ak kaar yi nga mën a jël."
+      },
+      {
+        "id": "step3",
+        "fr": "Évaluez si les travaux en cours ou les événements locaux peuvent impacter votre trajet.",
+        "wo": "Seetal ndax dañuy defar yoon wi walla am na xew-xew bu la mën a yéexal."
+      },
+      {
+        "id": "takeaway",
+        "fr": "Vérifiez si le trajet est fluide pour prendre une décision éclairée sur votre futur logement.",
+        "wo": "Balaa ngay tànn kër gi, seetal ndax yoon wi yomb na la."
+      }
+    ],
+    "descriptionWo": "Kër gi mën na la feeñ ni dafa jege sa liggéey. Waaye yoon wi, ñaata waxtu lay jël ? Jéemal ko ci waxtu yi oto yi bari.",
+    "commentWo": "👋 Ci sa yoonu liggéey, lan moo lay gën a yéexal, xaar kaar bi walla oto yi fees ci yoon wi ?",
+    "hashtagsWo": [
+      "#JammImmo",
+      "#Dakar",
+      "#Senegal",
+      "#Wolof",
+      "#YoonuLiggéey"
+    ]
+  },
+  {
+    "kind": "terrain",
+    "titleFr": "Où finit exactement votre terrain ?",
+    "titleWo": "Fan la sa suuf yem ?",
+    "segments": [
+      {
+        "id": "hook",
+        "fr": "Vous pensez acheter un terrain, mais savez-vous exactement où il se termine?",
+        "wo": "Bëgg nga jënd suuf, waaye xam nga bu baax fu mu yem ?"
+      },
+      {
+        "id": "step1",
+        "fr": "Vérifiez si le terrain est borné officiellement par un géomètre pour éviter les mauvaises surprises!",
+        "wo": "Seetal ndax nattkat bu am sañ-sañ moo natt suuf si te teg ay màndarga."
+      },
+      {
+        "id": "step2",
+        "fr": "Un terrain non borné peut entraîner des conflits avec vos voisins ou des problèmes de propriété!",
+        "wo": "Su àpp yi leerul, mën nga am jafe-jafe ak say dëkkandoo ci moomeelu suuf si."
+      },
+      {
+        "id": "step3",
+        "fr": "Prenez l'habitude de demander les documents de bornage avant de signer un contrat d'achat!",
+        "wo": "Balaa ngay xaatim kayitu njënd mi, laajal kayit yiy wone ni ñu natte suuf si."
+      },
+      {
+        "id": "takeaway",
+        "fr": "Exigez le bornage officiel pour être sûr de vos limites de propriété!",
+        "wo": "Laajal natt bu yoon nangu ngir nga xam bu baax fu sa suuf yem."
+      }
+    ],
+    "descriptionWo": "Balaa ngay jënd suuf, laajal kayiti natt mi. Seetal ndax màndarga yi ci suuf si méngoo nañu ak li nekk ci kayit yi.",
+    "commentWo": "👋 Boo nekkee ci suuf si te gisoo benn ci màndarga yi nekk ci kayit bi, lan ngay njëkk a laaj nattkat bi ?",
+    "hashtagsWo": [
+      "#JammImmo",
+      "#Dakar",
+      "#Senegal",
+      "#Wolof",
+      "#JëndSuuf"
+    ]
+  },
+  {
+    "kind": "plafond",
+    "titleFr": "Une auréole au plafond : que vérifier ?",
+    "titleWo": "Lii ci kaw néeg bi, lan la ?",
+    "segments": [
+      {
+        "id": "hook",
+        "fr": "Une auréole au plafond peut être le signe d'un problème caché d'humidité.",
+        "wo": "Màndarga mi ci kaw néeg bi mën na wone ne am na tooyaay bu nëbbu."
+      },
+      {
+        "id": "step1",
+        "fr": "Vérifiez les plafonds et les murs pour détecter des traces d'humidité ou des taches.",
+        "wo": "Xoolal kaw néeg yi ak miir yi, seet fu tooy walla fu soppi melo."
+      },
+      {
+        "id": "step2",
+        "fr": "Inspectez les joints de fenêtre et les angles des murs pour détecter des signes de fuite.",
+        "wo": "Xoolal fu palanteer yi ak miir yi daje, ak ci koñ yi, seet ndax ndox day dugg."
+      },
+      {
+        "id": "step3",
+        "fr": "Vérifiez également les canalisations et les robinets pour détecter des fuites d'eau.",
+        "wo": "Xoolal it tiyo yi ak robine yi, ndax ndox day tëftëf."
+      },
+      {
+        "id": "takeaway",
+        "fr": "Si vous détectez une fuite, il est essentiel de la réparer rapidement pour éviter des dommages supplémentaires.",
+        "wo": "Soo gisee fu ndox miy rëcc, gaawal ko defar balaa mu yàq leneen."
+      }
+    ],
+    "descriptionWo": "Ndox mi, fan lay jaar ? Xoolal kaw néeg bi, miir yi ak palanteer yi. Bul fàtte tiyo yi ak robine yi.",
+    "commentWo": "👋 Boo gisee fu tooy ci néeg bi, fan ngay njëkk a seet ?",
+    "hashtagsWo": [
+      "#JammImmo",
+      "#Dakar",
+      "#Senegal",
+      "#Wolof",
+      "#Tooyaay"
+    ]
+  },
+  {
+    "kind": "preavis",
+    "titleFr": "Préavis : quand annoncer votre départ ?",
+    "titleWo": "Kañ ngay yëgle sa toxu ?",
+    "segments": [
+      {
+        "id": "hook",
+        "fr": "Vous souhaitez quitter votre logement mais vous ignorez quand envoyer votre lettre de départ ?",
+        "wo": "Bëgg nga toxu, waaye xamoo kañ ngay yónnee sa bataaxal ?"
+      },
+      {
+        "id": "step1",
+        "fr": "Regardez attentivement les clauses écrites dans votre contrat de bail actuel.",
+        "wo": "Jàngal bu baax li ñu bind ci sa kayitu luye."
+      },
+      {
+        "id": "step2",
+        "fr": "Vérifiez si le délai de préavis change selon votre zone de résidence.",
+        "wo": "Seetal ndax àpp bi ngay yëgle sa toxu dafay aju ci gox bi nga dëkk."
+      },
+      {
+        "id": "step3",
+        "fr": "Consultez la loi pour confirmer la durée exacte de votre engagement.",
+        "wo": "Xoolal li yoon wax ngir nga xam bu wér àpp bi war a am."
+      },
+      {
+        "id": "takeaway",
+        "fr": "Envoyez toujours votre congé par courrier recommandé avec accusé de réception.",
+        "wo": "Yónneel bataaxal bi ci post bi, ñu bind ko, te laajal firnde ne jot nañu ko."
+      }
+    ],
+    "descriptionWo": "Bëgg nga toxu ? Jàngal sa kayitu luye, seet li yoon wax te denc firnde ne jot nañu sa bataaxal.",
+    "commentWo": "👋 Yaw nag, lan moo la gën a jafe, xam kañ ngay yëgle sa toxu walla ni ngay yónnee sa bataaxal ?",
+    "hashtagsWo": [
+      "#JammImmo",
+      "#Dakar",
+      "#Senegal",
+      "#Wolof",
+      "#Toxu"
+    ]
+  },
+  {
+    "kind": "meuble",
+    "titleFr": "Louer meublé ou s’équiper soi-même ?",
+    "titleWo": "Kër gu am yëf walla gu neen ?",
+    "segments": [
+      {
+        "id": "hook",
+        "fr": "Vous hésitez entre louer un appartement meublé ou non meublé pour votre nouvelle aventure immobilière?",
+        "wo": "Dangay wër kër gu ngay luye, waaye gu am yëf nga bëgg walla gu neen ?"
+      },
+      {
+        "id": "step1",
+        "fr": "Si vous optez pour un logement non meublé, vous devrez investir dans l'achat de meubles et d'équipements.",
+        "wo": "Soo luyee kër gu neen, yaw yaay jënd yëfi kër gi ak jumtukaay yi."
+      },
+      {
+        "id": "step2",
+        "fr": "En revanche, si vous choisissez un appartement meublé, vous paierez un loyer plus élevé chaque mois.",
+        "wo": "Su yëf yi nekkee ci kër gi, luye bi mën na gën a seer weer wu nekk."
+      },
+      {
+        "id": "step3",
+        "fr": "Pensez à comparer les coûts totaux, en incluant les frais d'équipement et les loyers mensuels.",
+        "wo": "Booleel njëgu yëf yi ak li ngay fay ci luye bi, nga méngale ñaari xayma yi."
+      },
+      {
+        "id": "takeaway",
+        "fr": "Prenez une décision éclairée en fonction de vos besoins et de votre budget.",
+        "wo": "Tànnal li méngoo ak soxla yi nga am ak sa xaalis."
+      }
+    ],
+    "descriptionWo": "Boo bëggee luye kër, bul xool luye bi rekk. Xoolal njëgu yëf yi ak li ngay fay ci diir bi ngay dëkk fa.",
+    "commentWo": "👋 Soo naree dëkk benn at ci kër gi, dinga tànn gu am yëf walla nga jënd say yëf ?",
+    "hashtagsWo": [
+      "#JammImmo",
+      "#Dakar",
+      "#Senegal",
+      "#Wolof",
+      "#Luye"
+    ]
+  }
+]

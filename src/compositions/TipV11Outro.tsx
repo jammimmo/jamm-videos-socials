@@ -1,4 +1,5 @@
 import React from 'react';
+import {tipLabels, type TipLocale} from './TipTerrainLabels';
 import type {TipV11FrProps, TipV11Segment} from './TipV11Fr';
 
 const cream = '#FFF1DC';
@@ -20,11 +21,6 @@ const networks = [
   ['YouTube', '@Jamm.immo221'],
   ['LinkedIn', 'Jamm Immo'],
 ] as const;
-const prompts = [
-  'Comment estimer mon bien ?',
-  'Pouvez-vous retrouver une annonce ?',
-  'Puis-je parler à un conseiller ?',
-];
 
 function SocialSymbol({platform}: {platform: typeof networks[number][0]}) {
   if (platform === 'Instagram') {
@@ -57,7 +53,11 @@ function SocialSymbol({platform}: {platform: typeof networks[number][0]}) {
   </svg>;
 }
 
-function AssistantDemo({time, start, end, offset}: {time: number; start: number; end: number; offset: number}) {
+function AssistantDemo({time, start, end, offset, locale}: {
+  time: number; start: number; end: number; offset: number; locale: TipLocale;
+}) {
+  const labels = tipLabels[locale];
+  const {prompts} = labels;
   const show = ease((time - start) / .32);
   const promptIndex = Math.min(prompts.length - 1, Math.floor(clamp((time - start) / Math.max(.1, end - start)) * prompts.length));
   const prompt = prompts[promptIndex];
@@ -65,9 +65,9 @@ function AssistantDemo({time, start, end, offset}: {time: number; start: number;
   const exampleReveal = ease(Math.max(0, exampleTime) / .25);
   return (
     <div style={{...content, top: 310 + offset, opacity: show, transform: `translateY(${14 * (1 - show)}px)`}}>
-      <div style={{fontSize: 33, fontWeight: 600, color: muted, letterSpacing: 1.2, lineHeight: offset ? 1.2 : undefined}}>UNE QUESTION ?</div>
+      <div style={{fontSize: 33, fontWeight: 600, color: muted, letterSpacing: 1.2, lineHeight: offset ? 1.2 : undefined}}>{labels.question}</div>
       <div style={{fontSize: 72, lineHeight: 1.15, fontWeight: 800, letterSpacing: -2, marginTop: offset ? 6 : 18}}>
-        Assistant <span style={{color: light}}>Jamm</span>
+        {labels.assistant} <span style={{color: light}}>Jamm</span>
       </div>
       <div style={{display: 'flex', alignItems: 'center', gap: 24, minHeight: 122, marginTop: offset ? 14 : 34, padding: offset ? '12px 28px' : '18px 28px',
         border: `2px solid ${edge}`, borderRadius: 24, background: navy}}>
@@ -81,12 +81,13 @@ function AssistantDemo({time, start, end, offset}: {time: number; start: number;
         </svg>
       </div>
       <div style={{display: 'inline-flex', padding: '6px 15px', border: `1px solid ${edge}`, borderRadius: 10,
-        fontSize: 31, lineHeight: 1.25, fontWeight: 700, color: light, marginTop: 13}}>Parler à un conseiller</div>
+        fontSize: 31, lineHeight: 1.25, fontWeight: 700, color: light, marginTop: 13}}>{labels.adviser}</div>
     </div>
   );
 }
 
-export function TipV11Outro({time, start, end, segments, assistantEnabled, phoneGroups, compactSocials, headingOffset = 0}: {
+export function TipV11Outro({time, start, end, segments, assistantEnabled, phoneGroups, compactSocials, headingOffset = 0, locale = 'fr'}: {
+  locale?: TipLocale;
   time: number;
   start: number;
   end: number;
@@ -96,6 +97,7 @@ export function TipV11Outro({time, start, end, segments, assistantEnabled, phone
   compactSocials?: boolean;
   headingOffset?: number;
 }) {
+  const labels = tipLabels[locale];
   const get = (id: string) => segments.find(segment => segment.id === id);
   const domain = get('domain')?.start ?? start;
   const contact = get('contact')?.start ?? domain;
@@ -113,16 +115,16 @@ export function TipV11Outro({time, start, end, segments, assistantEnabled, phone
   return (
     <div style={{position: 'absolute', inset: 0, color: cream, pointerEvents: 'none'}}>
       {assistant && time >= assistant.start && time < signature && (
-        <AssistantDemo time={time} start={assistant.start} end={signature} offset={headingOffset} />
+        <AssistantDemo locale={locale} time={time} start={assistant.start} end={signature} offset={headingOffset} />
       )}
       {!assistant && time < signature && (
         <div style={{...content, top: 345 + headingOffset, fontSize: 80, fontWeight: 800, lineHeight: 1.15}}>
-          Contactez<br/><span style={{color: light}}>Jamm Immo.</span>
+          {labels.contact}<br/><span style={{color: light}}>Jamm Immo.</span>
         </div>
       )}
       {time >= signature && (
         <div data-fit-region="outro-signature" style={{...content, top: 315 + headingOffset, opacity: appear(signature)}}>
-          <div style={{fontSize: 45, lineHeight: 1.25, color: muted, fontWeight: 600, marginBottom: 28}}>À bientôt !</div>
+          <div style={{fontSize: 45, lineHeight: 1.25, color: muted, fontWeight: 600, marginBottom: 28}}>{labels.goodbye}</div>
           <div style={{fontSize: 86, lineHeight: 1.1, letterSpacing: -2.6, fontWeight: 800}}>
             Kër gu baax,<br/><span style={{color: light}}>xel mu dal !</span>
           </div>
@@ -136,7 +138,7 @@ export function TipV11Outro({time, start, end, segments, assistantEnabled, phone
         <div style={{height: 4, background: edge, opacity: .65, marginTop: 25}}/>
       </div>
       <div data-fit-region="outro-phone" style={{...content, top: 910, opacity: number}}>
-        <div style={{fontSize: 33, fontWeight: 600, lineHeight: 1.25, color: muted}}>Appels téléphoniques</div>
+        <div style={{fontSize: 33, fontWeight: 600, lineHeight: 1.25, color: muted}}>{labels.call}</div>
         <div style={{display: 'flex', alignItems: 'baseline', gap: 16, height: 86, fontWeight: 800,
           lineHeight: 1.13, letterSpacing: -1.7, marginTop: 14, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums'}}>
           {phoneLabels.map((group, index) => (
@@ -148,11 +150,11 @@ export function TipV11Outro({time, start, end, segments, assistantEnabled, phone
           ))}
         </div>
         <div style={{fontSize: 33, fontWeight: 600, lineHeight: 1.25, marginTop: 8, opacity: appear(contact)}}>
-          <span style={{color: light, fontWeight: 700}}>WhatsApp</span><span style={{color: muted}}> · appels / messages</span>
+          <span style={{color: light, fontWeight: 700}}>WhatsApp</span><span style={{color: muted}}> · {labels.whatsapp}</span>
         </div>
       </div>
       <div data-fit-region="outro-socials" style={{...content, top: 1160, opacity: appear(socials)}}>
-        <div style={{fontSize: 30, fontWeight: 600, lineHeight: 1.15, color: muted, marginBottom: 14}}>Retrouvez Jamm Immo</div>
+        <div style={{fontSize: 30, fontWeight: 600, lineHeight: 1.15, color: muted, marginBottom: 14}}>{labels.follow}</div>
         <div style={{display: 'grid', gridTemplateColumns: compactSocials ? 'repeat(2, minmax(0, 1fr))' : '1fr', gap: 8}}>
           {networks.map(([platform, account], index) => (
             <div key={platform} style={{height: 76, display: 'flex', alignItems: 'center', gap: 18, padding: '6px 14px',

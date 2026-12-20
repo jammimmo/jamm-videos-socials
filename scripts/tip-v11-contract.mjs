@@ -22,13 +22,16 @@ export function makeTipV11Spec({ id, title, body }) {
   return { template: TIP_V11_TEMPLATE, id, title, body: [...body] };
 }
 
-export function buildTipV11Narration(spec, { assistantEnabled = false } = {}) {
+export const COMPACT_OUTRO = 'compact-v2';
+export function buildTipV11Narration(spec, { assistantEnabled = false, legacyOutro = false } = {}) {
   const checked = makeTipV11Spec(spec);
   const segments = [
     { id: 'greeting', text: TIP_V11_GREETING },
     ...checked.body.map((text, index) => ({ id: TIP_V11_BODY_IDS[index], text })),
     { id: 'services', text: 'Jamm Immo vous accompagne pour acheter, vendre, louer ou confier la gestion locative de votre bien.' },
-    { id: 'tools', text: 'Sur le site, retrouvez nos outils pour estimer vos frais d’acquisition et la rentabilité locative. Les simulations restent indicatives.' },
+    { id: 'tools', text: legacyOutro
+      ? 'Sur le site, retrouvez nos outils pour estimer vos frais d’acquisition et la rentabilité locative. Les simulations restent indicatives.'
+      : 'Préparez votre projet avec nos outils en ligne.' },
     ...(assistantEnabled ? [{
       id: 'assistant',
       text: 'Une question ? Écrivez à l’Assistant Jamm pour retrouver une annonce, vous renseigner sur un bien ou parler à un conseiller.',
@@ -44,6 +47,7 @@ export function buildTipV11Narration(spec, { assistantEnabled = false } = {}) {
   const isWater = waterTopic.test(checked.title) && waterTopic.test(text);
   return {
     ...checked, segments, assistantEnabled, visualTopic: isWater ? 'water' : 'general',
+    ...(!legacyOutro && {outroVersion: COMPACT_OUTRO}),
     script: segments.map(segment => segment.text).join(' '),
   };
 }

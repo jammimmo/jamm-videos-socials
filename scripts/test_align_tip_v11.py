@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import Mock
 
 from align_tip_v11 import (
-    DOMAIN_BOUNDARY_METHOD, PHONE_WINDOW_EVIDENCE, PhoneEvidenceError, SignatureEvidenceError, align, align_with_phone_retry,
+    DOMAIN_BOUNDARY_METHOD, PHONE_WINDOW_EVIDENCE, PhoneEvidenceError, SignatureEvidenceError, align, align_with_phone_retry, outro_boundary,
     align_with_signature_retry, recognize_initial_words, recognize_words, report_alignment_failure, tokens,
     AlignmentFailure, align_with_missing_speech_window, alignment_failure_diagnostics, audible_windows, bounded_domain_boundary, canonical_signature_brand,
 )
@@ -53,6 +53,16 @@ def phone_gap():
 
 
 class V11AlignmentTest(unittest.TestCase):
+    def test_compact_boundary_is_independent_of_phone_or_signature_recognition(self):
+        words = speech(SEGMENTS[:8])
+        i = next(n for n,w in enumerate(words) if w['word']=='jamm')
+        words[i]['word'] = 'Jam'
+        start = outro_boundary(SEGMENTS, words, 70)
+        self.assertGreaterEqual(start, words[i-1]['end'])
+        self.assertLessEqual(start, words[i]['start'])
+        self.assertIsNone(outro_boundary(SEGMENTS, words[:i], 70))
+        self.assertIsNone(outro_boundary(SEGMENTS, words+words, 70))
+
 
     def test_only_remeasures_one_bounded_audible_gap_after_a_coverage_failure(self):
         failure = AlignmentFailure('missing', 'script_coverage_low', observed_words_count=3, expected_words=8)

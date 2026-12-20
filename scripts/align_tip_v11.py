@@ -871,12 +871,52 @@ def recognize_signature_tail(model, wav_path, boundary):
     return recognize_audio_window(model, wav_path, boundary - SIGNATURE_PREROLL_SECONDS)
 
 
+def outro_boundary(segments, words, duration):
+    """Only locate the transition. Audit the phone and signature on paced audio."""
+    if [s['id'] for s in segments[:8]] != [
+        'greeting', 'hook', 'step1', 'step2', 'step3', 'takeaway', 'services', 'tools'
+    ]:
+        raise ValueError('Invalid closing segment order')
+    actual, stamps = [], []
+    for word in words:
+        start, end = word['start'], word['end']
+        if not 0 <= start <= end <= duration + .15:
+            raise ValueError('Invalid closing boundary timestamp')
+        if start == end:
+            continue
+        for token in tokens(word['word']):
+            actual.append(token)
+            stamps.append((start, end))
+    # Use both sides of the transition. Other mentions of the company,
+    # including those in the domain, must not determine the edit point.
+    left = tokens(segments[5]['text'])[-5:]
+    right = tokens(segments[6]['text'])[:8]
+    matches = []
+    for i in range(2, len(actual)-len(right)+1):
+        if tokens(' '.join(actual[i:i+2])) != right[:2]:
+            continue
+        before = actual[max(0, i-len(left)):i]
+        after = actual[i:i+len(right)]
+        if difflib.SequenceMatcher(None, before, left, autojunk=False).ratio() < .6:
+            continue
+        if difflib.SequenceMatcher(None, after, right, autojunk=False).ratio() < .75:
+            continue
+        end, start = stamps[i-1][1], stamps[i][0]
+        if 0 < end <= start < duration:
+            matches.append(max(end, start - SCENE_PREROLL_SECONDS))
+    if len(matches) != 1:
+        return None
+    return matches[0]
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--wav', required=True)
     parser.add_argument('--spec', required=True)
     parser.add_argument('--output', required=True)
     parser.add_argument('--transcript', help='Premeasured local QA word timings')
+    parser.add_argument('--outro-boundary', action='store_true',
+                        help='Measure only the transition to the closing before the speech audit')
     parser.add_argument('--failure-code-file', help='Write an allowlisted classification for a failed render')
     parser.add_argument('--defer-domain-to-final', action='store_true',
                         help='Locate a bounded standard domain CTA; final MP4 audio and visible checks remain required')
@@ -894,14 +934,23 @@ def main():
     if args.transcript:
         with open(args.transcript, encoding='utf8') as source:
             words = json.load(source)
-        alignment = align(spec['segments'], words, duration, sound, defer_domain=args.defer_domain_to_final)
-        alignment['provenance'] = 'local-word-timings'
     else:
         from faster_whisper import WhisperModel, download_model
         model_path = download_model(ASR_REPO, revision=ASR_REVISION)
         model = WhisperModel(model_path, device='cpu', compute_type='int8',
                              local_files_only=True, cpu_threads=4)
         words = recognize_initial_words(model, args.wav, reviewed_source=args.reviewed_source)
+    if args.outro_boundary:
+        cut = outro_boundary(spec['segments'], words, duration)
+        if cut is not None:
+            with open(args.output, 'x', encoding='utf8') as target:
+                json.dump({'outroStart': cut}, target)
+            return
+        # Ambiguous junctions get the normal full alignment and its retries.
+    if args.transcript:
+        alignment = align(spec['segments'], words, duration, sound, defer_domain=args.defer_domain_to_final)
+        alignment['provenance'] = 'local-word-timings'
+    else:
         def align_words(rows):
             return align_with_phone_retry(
                 spec['segments'], rows, duration, sound,
