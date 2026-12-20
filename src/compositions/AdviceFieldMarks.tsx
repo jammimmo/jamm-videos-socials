@@ -9,33 +9,33 @@ type Label = [string, string];
 export type FieldKind = 'rue' | 'trajet' | 'terrain' | 'plafond' | 'preavis';
 export type FieldAction = {detail:Detail;label:Label};
 
-const labels:Record<Detail,Record<'fr'|'wo',Label>> = {
-  lights:        {fr:['Les lampes','marchent ?'],wo:['Làmp yi','tàkk nañu ?']},
-  guards:        {fr:['Y a-t-il','un gardien ?'],wo:['Kan mooy','sàmm gox bi ?']},
-  neighbours:    {fr:['Interrogez','les voisins'],wo:['Laajal','dëkkandoo yi']},
-  neighbourhood: {fr:['Votre choix','de quartier'],wo:['Tànnal','sa gox']},
-  traffic:       {fr:['À l’heure','de pointe'],wo:['Yoon wi','dafa fees ?']},
-  transit:       {fr:['Les axes','et les bus'],wo:['Yoon yi','ak kaar yi']},
-  works:         {fr:['Des travaux','sur la route ?'],wo:['Liggéey','ci yoon wi']},
-  route:         {fr:['Testez','le trajet'],wo:['Yoon wi','baax na ?']},
-  survey:        {fr:['Le rôle du','géomètre'],wo:['Nattkat bi','natt na ko ?']},
-  dispute:       {fr:['Des limites','contestées ?'],wo:['Àpp yi','leer nañu ?']},
-  plan:          {fr:['Demandez','les pièces'],wo:['Laajal','kayit yi']},
-  limits:        {fr:['Confirmez','les limites'],wo:['Feddalil','àpp yi']},
-  observe:       {fr:['Des traces','d’humidité ?'],wo:['Miir yi','tooy nañu ?']},
-  window:        {fr:['Les joints','et les angles'],wo:['Palanteer yi','ak koñ yi']},
-  pipes:         {fr:['Tuyaux','et robinets'],wo:['Tiyo yi','ak robine yi']},
-  repair:        {fr:['Réparez','la fuite'],wo:['Defaral ko','ci saa si']},
-  clause:        {fr:['Relisez','votre bail'],wo:['Jàngal','sa kayit']},
-  deadline:      {fr:['Votre zone','et le délai'],wo:['Sa gox','ak àpp bi']},
-  law:           {fr:['Que dit','la loi ?'],wo:['Xoolal','li yoon wax']},
-  receipt:       {fr:['Gardez','la preuve'],wo:['Dencal','firnde bi']},
+const labels:Record<Detail,Record<'fr'|'wo'|'en',Label>> = {
+  lights:        {fr:['Les lampes','marchent ?'],en:['Do street', 'lights work?'],wo:['Làmp yi','tàkk nañu ?']},
+  guards:        {fr:['Y a-t-il','un gardien ?'],en:['Who guards', 'the area?'],wo:['Kan mooy','sàmm gox bi ?']},
+  neighbours:    {fr:['Interrogez','les voisins'],en:['Ask your', 'neighbours'],wo:['Laajal','dëkkandoo yi']},
+  neighbourhood: {fr:['Votre choix','de quartier'],en:['Pick your', 'area'],wo:['Tànnal','sa gox']},
+  traffic:       {fr:['À l’heure','de pointe'],en:['At rush', 'hour'],wo:['Yoon wi','dafa fees ?']},
+  transit:       {fr:['Les axes','et les bus'],en:['Main roads', 'and buses'],wo:['Yoon yi','ak kaar yi']},
+  works:         {fr:['Des travaux','sur la route ?'],en:['Any road', 'works?'],wo:['Liggéey','ci yoon wi']},
+  route:         {fr:['Testez','le trajet'],en:['Try the', 'route'],wo:['Yoon wi','baax na ?']},
+  survey:        {fr:['Le rôle du','géomètre'],en:['Ask the', 'surveyor'],wo:['Nattkat bi','natt na ko ?']},
+  dispute:       {fr:['Des limites','contestées ?'],en:['Disputed', 'boundaries?'],wo:['Àpp yi','leer nañu ?']},
+  plan:          {fr:['Demandez','les pièces'],en:['Ask for', 'the plans'],wo:['Laajal','kayit yi']},
+  limits:        {fr:['Confirmez','les limites'],en:['Check the', 'boundaries'],wo:['Feddalil','àpp yi']},
+  observe:       {fr:['Des traces','d’humidité ?'],en:['Any damp', 'patches?'],wo:['Miir yi','tooy nañu ?']},
+  window:        {fr:['Les joints','et les angles'],en:['Seals and', 'corners'],wo:['Palanteer yi','ak koñ yi']},
+  pipes:         {fr:['Tuyaux','et robinets'],en:['Pipes', 'and taps'],wo:['Tiyo yi','ak robine yi']},
+  repair:        {fr:['Réparez','la fuite'],en:['Fix', 'the leak'],wo:['Defaral ko','ci saa si']},
+  clause:        {fr:['Relisez','votre bail'],en:['Check', 'your lease'],wo:['Jàngal','sa kayit']},
+  deadline:      {fr:['Votre zone','et le délai'],en:['Notice', 'period'],wo:['Sa gox','ak àpp bi']},
+  law:           {fr:['Que dit','la loi ?'],en:['Check', 'the law'],wo:['Xoolal','li yoon wax']},
+  receipt:       {fr:['Gardez','la preuve'],en:['Keep', 'the proof'],wo:['Dencal','firnde bi']},
   // Alternate scripts also available to the renderer.
-  walk:          {fr:['Le chemin','à pied'],wo:['Doxal','ci yoon wi']},
-  evening:       {fr:['À l’heure','du retour'],wo:['Waxtu','dellu gi']},
-  duration:      {fr:['Le temps','de trajet'],wo:['Ñaata','waxtu ?']},
-  compare:       {fr:['L’aller','et le retour'],wo:['Dem','ak dikk']},
-  dates:         {fr:['La date','du dégât'],wo:['Kañ la','tàmbali ?']},
+  walk:          {fr:['Le chemin','à pied'],en:['Walk', 'the route'],wo:['Doxal','ci yoon wi']},
+  evening:       {fr:['À l’heure','du retour'],en:['Heading', 'home'],wo:['Waxtu','dellu gi']},
+  duration:      {fr:['Le temps','de trajet'],en:['How long', 'is the trip?'],wo:['Ñaata','waxtu ?']},
+  compare:       {fr:['L’aller','et le retour'],en:['Try it', 'both ways'],wo:['Dem','ak dikk']},
+  dates:         {fr:['La date','du dégât'],en:['When did', 'it happen?'],wo:['Kañ la','tàmbali ?']},
 };
 
 type Cue = [Detail, RegExp];
@@ -90,7 +90,7 @@ export function fieldAction(kind:FieldKind, words:string, segmentId?:string): Fi
   const [detail]=cue;
   return {detail,label:[...labels[detail].fr]};
 }
-export function localizeFieldAction({detail}:FieldAction, locale:'fr'|'wo'): FieldAction {
+export function localizeFieldAction({detail}:FieldAction, locale:'fr'|'wo'|'en'): FieldAction {
   return {detail,label:[...labels[detail][locale]]};
 }
 

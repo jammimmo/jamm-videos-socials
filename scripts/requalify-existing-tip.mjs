@@ -29,8 +29,8 @@ export function verifiedContext(context, id) {
   return context;
 }
 
-async function boundedBody(response, max) {
-  if (response.status !== 200 || !response.body || Number(response.headers.get('content-length')) > max)
+async function boundedBody(response, max, expected = 200) {
+  if (response.status !== expected || !response.body || Number(response.headers.get('content-length')) > max)
     throw Error('Unavailable or oversized response');
   const reader = response.body.getReader();
   const chunks = [];
@@ -47,6 +47,21 @@ async function boundedBody(response, max) {
   if (!size) throw Error('Empty input');
   return Buffer.concat(chunks, size);
 }
+
+// Only server-owned diagnostic codes may cross the workflow log boundary.
+export async function proofRefusal(response) {
+  const fallback = 'Worker did not accept the supplementary proof (HTTP '+response.status+')';
+  try {
+    const detail = JSON.parse(await boundedBody(response, 1024, response.status));
+    const reasons = ['report_binding_mismatch','sealed_measurement_mismatch','invalid_proof',
+      'technical_report_invalid','dependency_unavailable','final_media_inconclusive'];
+    if (!reasons.includes(detail?.reason)) return fallback;
+    const checks = ['audio','captions','branding'].filter(c => Array.isArray(detail.checks) && detail.checks.includes(c));
+    return fallback + ' ' + detail.reason + (checks.length ? ' ['+checks.join(',')+']' : '');
+  } catch { return fallback; }
+}
+
+class ProofRefusal extends Error {}
 
 function runOffline(directory, env) {
   const safe = { PATH: env.PATH, LANG: 'C.UTF-8', HOME: directory, TMPDIR: directory,
@@ -90,7 +105,7 @@ export async function requalify(event, env, { request = fetch, oidc = requestTip
     const token = await oidc(id, 'proof', digest(body), env);
     const result = await request(endpoint+'proof', {method:'POST', body, redirect:'error', signal:AbortSignal.timeout(30_000),
       headers: {Authorization:'Bearer '+token,'content-type':'application/json'}});
-    if (result.status !== 200) throw Error('Worker did not accept the supplementary proof (HTTP '+result.status+')');
+    if (result.status !== 200) throw new ProofRefusal(await proofRefusal(result));
   } finally { await rm(directory,{recursive:true,force:true}); }
 }
 
@@ -103,6 +118,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
     const reason = /^(?:Existing master measurement unavailable|Original decoder and speech fingerprint differ|Source effects differ|Independently reconstructed source mix differs|Media failed independent audio preservation|Incomplete original frame plan|Original contact frames could not be verified|Worker did not accept the supplementary proof \(HTTP [0-9]{3}\))$/.test(message) ? message : 'Sealed inputs, authorization or proof unavailable';
-    console.error(reason); process.exitCode = 1;
+    console.error(error instanceof ProofRefusal ? message : reason); process.exitCode = 1;
   }
 }

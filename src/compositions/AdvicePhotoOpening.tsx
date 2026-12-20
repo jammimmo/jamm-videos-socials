@@ -40,7 +40,7 @@ export function AdvicePhotoOpening(props: OpeningProps) {
 // The translated headline is not split at the French line breaks. Once the
 // fonts are loaded, fit the complete headline above the destination captions.
 const useTitleLayout = typeof document === 'undefined' ? React.useEffect : React.useLayoutEffect;
-function WolofHeadline({title, compact, time, fontsReady = true}: OpeningProps) {
+export function LocalizedHeadline({title, compact, time, fontsReady = true, locale}: Omit<OpeningProps,'cover'>) {
   const ref = React.useRef<HTMLDivElement>(null);
   const maxSize = compact ? 81 : 89;
   const maxHeight = compact ? 254 : 303;
@@ -51,9 +51,9 @@ function WolofHeadline({title, compact, time, fontsReady = true}: OpeningProps) 
       el.style.fontSize = `${size}px`;
       if (el.offsetHeight <= maxHeight && el.scrollWidth <= el.clientWidth) return;
     }
-    throw new Error('Wolof title exceeds the photo safe area');
+    throw new Error('Localized title exceeds the photo safe area');
   }, [fontsReady, title, maxSize, maxHeight]);
-  return <div data-fit-region="opening" lang="wo" style={{position:'absolute',left:150,top:972,width:669,
+  return <div data-fit-region="opening" lang={locale} style={{position:'absolute',left:150,top:972,width:669,
     fontWeight:800,color:'#fff3df',textShadow:'0 4px 18px rgba(0,10,28,.25)'}}>
     <div data-wo-headline="" ref={ref} style={{fontSize:maxSize,lineHeight:1.08,letterSpacing:'-.035em',
       textWrap:'balance'}}>{title}</div>
@@ -134,7 +134,7 @@ function OpeningGesture({cover, time}: {cover: Photo; time: number}) {
 
 export function PhotoGraphics(props: OpeningProps) {
   const {cover, time, compact, locale = 'fr', title} = props;
-  if (locale === 'wo' && (!title?.trim() || openingFor(title, 'hook'))) {
+  if (locale !== 'fr' && (!title?.trim() || openingFor(title, 'hook'))) {
     throw new Error('A localized Wolof title is required for the photo opening');
   }
   const cooling = cover.kind === 'clim';
@@ -155,7 +155,7 @@ export function PhotoGraphics(props: OpeningProps) {
           <circle cx="282" cy="142" r="7" fill={lineColor}/>
         </g> : <OpeningGesture cover={cover} time={phase}/>}
     </svg>
-    {locale === 'wo' ? <WolofHeadline {...props}/> :
+    {locale !== 'fr' ? <LocalizedHeadline {...props}/> :
     <div data-fit-region="opening" style={{position:'absolute',left:150,top:cover.kind==='vente'?917:990,width:669,
       fontWeight:800, fontSize:original ? (compact ? 98 : 113) : (compact ? 81 : 89), lineHeight:1.01,letterSpacing:-4.5,whiteSpace:'nowrap',
       color:'#fff3df',textShadow:'0 4px 18px rgba(0,10,28,.25)'}}>

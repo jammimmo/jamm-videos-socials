@@ -1,0 +1,39 @@
+name: Localize Jamm Immo social tip
+on:
+  repository_dispatch:
+    types: [localize-jamm-tip]
+
+concurrency:
+  group: localize-social-tip-${{ github.event.client_payload.jobId || github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  edition:
+    if: github.ref == 'refs/heads/main' && github.repository == 'jammimmo/jamm-videos-socials' && github.actor_id == '283219208'
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.20.0'
+          cache: npm
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.11.14'
+      - name: Validate the dispatch and prepare the renderer
+        run: |
+          npm ci --ignore-scripts
+          node --import tsx scripts/localize-social-tip.mjs --check
+          python -I scripts/install_tip_ffmpeg.py
+          npx --no-install remotion browser ensure
+          node --import tsx --test scripts/localize-social-tip.test.mjs
+      - name: Claim, voice, verify and deliver privately to Estate Flow
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: node --import tsx scripts/localize-social-tip.mjs --dispatch

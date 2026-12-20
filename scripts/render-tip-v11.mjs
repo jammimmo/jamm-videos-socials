@@ -227,7 +227,7 @@ export async function renderTipV11(spec, {
   const captionGeometryRunId = randomUUID();
   const geometryDirectory = resolve(root, 'out/TipV11Fr', geometryArtifactDirectory(captionGeometryRunId));
   const props = {
-    ...(plan.outroVersion && {outroVersion:plan.outroVersion}),
+    ...(plan.outroVersion && {outroVersion:plan.outroVersion, terrainEdition:'field-v3'}),
     captionGeometryRunId,
     title: plan.title,
     segments: alignment.segments,

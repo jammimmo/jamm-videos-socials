@@ -35,7 +35,7 @@ const digits = ['tus', 'benn', 'ñaar', 'ñett', 'ñeent', 'juróom', 'juróom-b
 const phoneWords = phone.slice(1).split(' ').map(group =>
   [...group].map(digit => digits[Number(digit)]).join(', ')).join('. ');
 
-function localizedSegments(body) {
+export function localizedSegments(body) {
   return [
     { id: 'greeting', text: 'Salaam maalekum ! Nanga def ?' },
     ...body.map(({ id, wo }) => ({ id, text: wo })),

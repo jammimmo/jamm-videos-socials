@@ -1,6 +1,6 @@
 // Editorial UI only. Never replace the spoken title or captions with a
 // translation of the photo registry. Those come from the localized script.
-export type TipLocale = 'fr' | 'wo';
+export type TipLocale = 'fr' | 'wo' | 'en';
 
 export const tipLabels = {
   fr: {
@@ -20,6 +20,20 @@ export const tipLabels = {
     call: 'Appels téléphoniques',
     whatsapp: 'appels / messages',
     follow: 'Retrouvez Jamm Immo',
+  },
+  en: {
+    serviceHeading: {kicker: 'JAMM IMMO IS HERE FOR YOU', first: 'Your plans,', second: 'step by step.'},
+    services: ['Buy', 'Sell', 'Rent', 'Manage rentals'],
+    tools: ['Online tools', 'for your plans.'],
+    question: 'ANY QUESTIONS?',
+    assistant: 'Assistant',
+    prompts: ['How much is my home worth?', 'Can you find a listing for me?', 'Can I talk to an adviser?'],
+    adviser: 'Talk to an adviser',
+    contact: 'Contact',
+    goodbye: 'See you soon!',
+    call: 'Phone calls',
+    whatsapp: 'calls / messages',
+    follow: 'Follow Jamm Immo',
   },
   wo: {
     serviceHeading: {kicker: 'JAMM IMMO ÀND NA AK YAW', first: 'Sa sémb,', second: 'ci bépp jéego.'},
