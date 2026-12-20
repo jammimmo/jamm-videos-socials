@@ -35,7 +35,16 @@ const shots: Record<'clim'|'vente'|'meuble', Record<string, Shot>> = {
   },
 };
 
-const furnitureWo: Partial<Record<Detail, [string,string]>> = {
+const english: Record<Detail, [string,string]> = {
+  bills:['Compare','the bills'], power:['Check','the power'], seal:['Check','the seals'],
+  handle:['Test','the handles'], paint:['Check','the paint'], sash:['Close','the windows'],
+  recap:['Take','notes'], furnish:['Buying','furniture'], monthly:['Monthly','rent'],
+  sum:['Add up','the costs'], balance:['Choose','what fits'],
+};
+const wolof: Record<Detail, [string,string]> = {
+  bills:['Méngaleel','faktiir yi'], power:['Xoolal','doole bi'], seal:['Xoolal','jowe yi'],
+  handle:['Nattal','kàpp yi'], paint:['Xoolal','pentiir bi'], sash:['Tëjal','palanteer yi'],
+  recap:['Bindal','li nga gis'],
   furnish: ['Jënd','meebal yi'],
   monthly: ['Luye bi','weer wu nekk'],
   sum: ['Booleel','li ngay fay'],
@@ -59,7 +68,7 @@ export function terrainFor(title: string, segment: Segment, locale:TipLocale='fr
   if (cover.kind !== 'clim' && cover.kind !== 'vente' && cover.kind !== 'meuble') return;
   const shot = shots[cover.kind][segment.id];
   if (!shot.cue.test(words)) return;
-  const label = locale==='wo' ? furnitureWo[shot.detail] : shot.label;
+  const label = locale==='wo' ? wolof[shot.detail] : locale==='en' ? english[shot.detail] : shot.label;
   if (!label) return;
   return {...shot, label, asset:cover.asset, kind:cover.kind, number, locale};
 }
@@ -162,8 +171,8 @@ export function TerrainMarks({shot,t,p}: {shot: Scene; t:number; p:number}) {
       </g>)}
     </g>
     <g fontSize="48" textAnchor="middle" fontWeight="700" fill={white} stroke={ink} strokeWidth="10" paintOrder="stroke">
-      <text x="300" y="820">{shot.locale==='wo' ? 'Meebal' : 'Mobilier'}</text>
-      <text x="677" y="820">{shot.locale==='wo' ? 'Luye' : 'Loyers'}</text>
+      <text x="300" y="820">{shot.locale==='wo' ? 'Meebal' : shot.locale==='en' ? 'Furniture' : 'Mobilier'}</text>
+      <text x="677" y="820">{shot.locale==='wo' ? 'Luye' : shot.locale==='en' ? 'Rent' : 'Loyers'}</text>
     </g>
   </g>;
   if (detail === 'balance') {
@@ -240,7 +249,7 @@ export function AdviceTerrain({shot, time, segment, destination}: {
     <div data-fit-region="terrain" style={{position:'absolute',left,top,width:right-left,whiteSpace:'nowrap',
       fontWeight:800,fontSize:destination==='tiktok'?77:83,lineHeight:1.07,letterSpacing:-2.6,color:white}}>
       <div style={{display:'flex',gap:18,alignItems:'center',height:55,marginBottom:13,fontSize:34,fontWeight:700,letterSpacing:1}}>
-        {shot.number ? <span>{shot.number} / 3</span> : shot.locale==='wo' ? 'FÀTTALIKUL' : 'À RETENIR'}
+        {shot.number ? <span>{shot.number} / 3</span> : shot.locale==='wo' ? 'FÀTTALIKUL' : shot.locale==='en' ? 'TAKEAWAY' : 'À RETENIR'}
         <div style={{width:145,height:6,background:'#476791'}}><div style={{width:145*p,height:6,background:'#ff8417'}}/></div>
       </div>
       {shot.label[0]}<br/><span style={{color:amber}}>{shot.label[1]}</span>

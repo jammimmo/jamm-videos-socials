@@ -72,7 +72,7 @@ export function ToolsScene({t,start,end,locale='fr',outroVersion}:{
  t:number;start:number;end:number;locale?:TipLocale;outroVersion?:'compact-v2';
 }){
  if(t<start||t>=end)return null;
- if(locale==='wo'||outroVersion==='compact-v2'){
+ if(locale!=='fr'||outroVersion==='compact-v2'){
   return <CompactTools locale={locale} progress={(t-start)/(end-start)}/>;
  }
  // Preserve archived French renders that predate the compact ending.

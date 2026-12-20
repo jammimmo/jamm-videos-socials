@@ -93,3 +93,13 @@ test('recovers a source track from timings only and rejects even one different s
   report.audio_preservation.effects_wav_sha256='0'.repeat(64);
   assert.throws(()=>recoverEffects(report,geometry,narration,decoded),/do not match/);
 });
+
+test('refused evidence keeps exact safe diagnostic codes without leaking the proof', async () => {
+  const { proofRefusal } = await import('./requalify-existing-tip.mjs');
+  const response = data => new Response(JSON.stringify(data), {status: 422});
+  const base = 'Worker did not accept the supplementary proof (HTTP 422)';
+  assert.equal(await proofRefusal(response({reason:'final_media_inconclusive',checks:['audio','sensitive','branding'],extra:'sensitive'})),
+    base+' final_media_inconclusive [audio,branding]');
+  assert.equal(await proofRefusal(response({reason:'sensitive'})),base);
+  assert.equal(await proofRefusal(response({reason:'invalid_proof',detail:'x'.repeat(1200)})),base);
+});

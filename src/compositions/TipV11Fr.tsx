@@ -2,6 +2,7 @@ import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {AbsoluteFill, Artifact, Audio, Img, staticFile, useCurrentFrame, useDelayRender, useVideoConfig} from 'remotion';
 import {IllustratedScene, illustratedTopic, type IllustratedTopic} from './TipV11Illustrations';
 import {AdvicePhotoOpening, openingFor} from './AdvicePhotoOpening';
+import {AdviceFieldStory, fieldStory} from './AdviceFieldStory';
 import {AdviceTerrain, terrainFor} from './AdviceTerrain';
 import {TipV11Outro} from './TipV11Outro';
 import type {TipLocale} from './TipTerrainLabels';
@@ -15,6 +16,7 @@ export type TipV11Segment = {id: string; start: number; end: number; text: strin
 export type TipV11FrProps = {
   title: string;
   locale?: TipLocale;
+  terrainEdition?: 'field-v3';
   outroVersion?: 'compact-v2';
   sourceTitle?: string;
   sourceSegments?: {id: string; text: string}[];
@@ -522,11 +524,14 @@ export function wolofTerrainScenes({title, sourceTitle, segments, sourceSegments
 
 export const TipV11Fr: React.FC<TipV11FrProps> = ({
   title, segments, captions, audio, assistantEnabled, phoneGroups, visualTopic, captionGeometryRunId, destination,
-  locale = 'fr', sourceTitle, sourceSegments, outroVersion,
+  locale = 'fr', sourceTitle, sourceSegments, outroVersion, terrainEdition,
 }) => {
-  const wolof = React.useMemo(() => locale === 'wo'
+  const field = terrainEdition === 'field-v3';
+  const wolof = React.useMemo(() => locale === 'wo' && (!field || wolofTips.some(row =>
+    row.titleFr === sourceTitle && row.titleWo === title && row.segments.every(pair =>
+      sourceSegments?.find(s => s.id === pair.id)?.text === pair.fr)))
     ? wolofTerrainScenes({title, sourceTitle, segments, sourceSegments}) : undefined,
-  [locale, title, sourceTitle, segments, sourceSegments]);
+  [field, locale, title, sourceTitle, segments, sourceSegments]);
   const layout = tipV11Layout(destination);
   const playback = tipV11Playback(destination);
   const captionMask = React.useMemo(() => tipV11CaptionMask(destination), [destination]);
@@ -568,16 +573,23 @@ export const TipV11Fr: React.FC<TipV11FrProps> = ({
     ?? segments.find(segment => segment.id === 'domain');
   const signature = segments.find(segment => segment.id === 'signature');
   const showSignature = Boolean(signature && time >= signature.start);
-  const photo = !outro || time < outro.start ? openingFor(wolof?.sourceTitle ?? title, active?.id) : undefined;
-  const terrain = active && (!outro || time < outro.start)
-    ? (wolof ? wolof.shots.get(active.id) : terrainFor(title, active)) : undefined;
+  const brief = locale === 'fr' ? title : sourceTitle;
+  if (!brief || (locale !== 'fr' && (!sourceSegments || title === brief))) {
+    throw new Error('Missing source or localized brief');
+  }
+  const source = locale === 'fr' ? active : sourceSegments?.find(s => s.id === active?.id);
+  const photo = !outro || time < outro.start ? openingFor(brief, active?.id) : undefined;
+  const terrain = active && source && (!outro || time < outro.start)
+    ? (wolof ? wolof.shots.get(active.id) : terrainFor(brief, {...active,text:source.text},locale)) : undefined;
+  const contextual = field && active && !photo && !terrain &&
+    (!outro || time < outro.start) ? fieldStory(brief, source?.text ?? brief, active.id,locale) : undefined;
   let scene: React.ReactNode = null;
   let sceneScale = 1;
   if (outro && time >= outro.start) {
     scene = <TipV11Outro locale={locale} time={time} segments={segments} start={outro.start} end={durationInFrames / fps}
       assistantEnabled={assistantEnabled} phoneGroups={phoneGroups} compactSocials={destination !== undefined}
       headingOffset={playback.sceneOffset} />;
-  } else if (active && !photo && !terrain) {
+  } else if (active && !photo && !terrain && !contextual) {
     // Hold the current drawing across pauses between voice sections.
     const visualTime = Math.max(active.start, Math.min(time, active.end - .001));
     if (active.id === 'services') {
@@ -607,6 +619,9 @@ export const TipV11Fr: React.FC<TipV11FrProps> = ({
       <AbsoluteFill style={{background: 'radial-gradient(ellipse at 65% 35%,#0B46B6 0%,#062B73 58%,#041D4C 100%)'}} />
       {photo && <AdvicePhotoOpening cover={photo} time={time} compact={destination === 'tiktok'}
         title={title} locale={locale} fontsReady={fontsReady} />}
+      {contextual && active && <AdviceFieldStory story={contextual} title={title} locale={locale}
+        elapsed={Math.max(0,time-active.start)} duration={active.end-active.start}
+        compact={destination === 'tiktok'} fontsReady={fontsReady}/>}
       {terrain && active && <AdviceTerrain shot={terrain} time={time} segment={active} destination={destination}/>}
       <AbsoluteFill style={{transform: `translate(${layout.left}px, ${layout.top}px) scale(${layout.scale})`,
         transformOrigin: 'top left'}}>
@@ -617,7 +632,7 @@ export const TipV11Fr: React.FC<TipV11FrProps> = ({
       </AbsoluteFill>
       {/* Terrain uses the live chapter line in the lower third. Keep the
           perimeter rail solely on illustrated scenes, away from the photo. */}
-      {!photo && !terrain && <ProgressFrame destination={destination} value={progress(frame / Math.max(1, durationInFrames - 1))} />}
+      {!photo && !terrain && !contextual && <ProgressFrame destination={destination} value={progress(frame / Math.max(1, durationInFrames - 1))} />}
       {audio && <Audio src={staticFile(audio)} />}
     </AbsoluteFill>
   );

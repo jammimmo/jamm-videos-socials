@@ -111,7 +111,7 @@ export function fastStart(media) {
   return false;
 }
 
-function firstFrame(videoPath) {
+export function firstFrame(videoPath) {
   // Use the destination's actual opening frame, including the YouTube master.
   return execFileSync('ffmpeg', ['-nostdin','-v','error','-xerror','-protocol_whitelist','file','-i',videoPath,
     '-map','0:v:0','-frames:v','1','-c:v','png','-f','image2pipe','pipe:1'], {timeout:30_000,maxBuffer:6*1024*1024});

@@ -83,7 +83,7 @@ export function pcmToWav(pcm) {
 
 const MAX_TIP_PCM_BYTES = 123 * SAMPLE_RATE * NUM_CHANNELS * (BITS_PER_SAMPLE / 8);
 
-function decodeTipVoice(response) {
+export function decodeTipVoice(response) {
   const candidates = response?.candidates;
   const audio = candidates?.[0]?.content?.parts?.filter(part => part.inlineData).map(part => part.inlineData);
   if (candidates?.length !== 1 || audio?.length !== 1 || typeof audio[0].data !== 'string'
