@@ -100,5 +100,14 @@
       759,
       99
     ]
+  },
+  {
+    "title": "Louer meublé ou s’équiper soi-même ?",
+    "asset": "meuble.png",
+    "sourceVisualSha256": "c1f6ae7bff8d30e3bf38ddd44259578f4a3f380234f781313e3158c0cd54665d",
+    "kind": "meuble",
+    "lines": ["Meublé", "ou vide ?"],
+    "detail": "Quel budget prévoir ?",
+    "marker": [711, 763, 94]
   }
 ]

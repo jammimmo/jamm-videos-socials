@@ -23,8 +23,8 @@ const topics = [
   ['inspection', /\b(?:photograph\w*|etat des lieux|reparer|defauts?|travaux|visio)\b/],
   ['insurance', /\b(?:assurance|garanties?|couverture)\b/],
   ['payment', /\b(?:mobile|payer|paiement|acompte|verse\w*|caution|depot)\b/],
-  ['costs', /\b(?:montants?|loyers?|commission|honoraires|charges?|frais|colocation|recu)\b/],
-  ['identity', /\b(?:identite|agents?|appartient|proprietaire|qui visitera)\b/],
+  ['costs', /\b(?:montants?|loyers?|commission|honoraires|charges?|frais|colocation|recus?|quittances?)\b/],
+  ['identity', /\b(?:identite|agents?|agences?|appartient|proprietaires?|qui visitera)\b/],
   ['contract', /\b(?:titre foncier|bail|clauses?|preavis|contrat)\b/],
 ] as const;
 

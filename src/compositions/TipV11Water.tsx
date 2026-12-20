@@ -34,6 +34,15 @@ function Stream({x,y,length,t,amount=1,width=22}:{x:number;y:number;length:numbe
   {[0,1].map(i=><ellipse key={i} cx={x} cy={y+length} rx={24+((t*1.25+i*.5)%1)*43} ry={6+((t*1.25+i*.5)%1)*9} fill="none" stroke={C.water} strokeWidth="3" opacity={.7*(1-((t*1.25+i*.5)%1))}/>)}
  </g>;
 }
+export function FaucetEvidence({t}:{t:number}){
+ const flow = .65+.3*Math.sin(t*2.1);
+ return <g data-subject-motion="tap-test">
+   <Defs/>
+   <g transform="translate(25 -22) scale(.8)">
+     <Sink t={t} flow={flow} lever={flow}/>
+   </g>
+ </g>;
+}
 function Sink({t,flow=0,lever=1}:{t:number;flow?:number;lever?:number}){return <g>
  <ellipse cx="340" cy="674" rx="285" ry="48" fill="#001B4B" opacity=".45"/>
  <path d="M85 380 580 380 580 627 85 627Z" fill="url(#w-cabinet)"/><path d="M580 380 633 339 633 585 580 627Z" fill="#082653"/><path d="M330 395V608" stroke="#6288B9" strokeWidth="3"/><path d="M292 438v55M366 438v55" stroke="url(#w-metal)" strokeWidth="9" strokeLinecap="round"/><path d="M104 627v32M562 627v32" stroke="#88A2BE" strokeWidth="13"/>
