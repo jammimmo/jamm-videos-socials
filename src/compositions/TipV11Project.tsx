@@ -1,4 +1,5 @@
 import React from 'react';
+import {tipLabels, type TipLocale} from './TipTerrainLabels';
 
 const C={cream:'#FFF1DC',light:'#FFB46B',orange:'#FD7E00',navy:'#072451',edge:'#5277AD',muted:'#BFD2F0',water:'#95DDFC'};
 const clamp=(n:number)=>Math.max(0,Math.min(1,n));
@@ -30,15 +31,51 @@ export function OverflowScene({t,start,end,showerAt,basinOnly=false}:{t:number;s
 }
 
 function ServiceIcon({kind,t}:{kind:number;t:number}){return <svg width="88" height="88" viewBox="0 0 88 88"><path d="M11 39 44 12l33 27M21 34v42h46V34" fill="none" stroke={C.cream} strokeWidth="5" strokeLinecap="round" strokeLinejoin="round"/>{kind===0?<><circle cx="45" cy="43" r="10" fill="none" stroke={C.light} strokeWidth="4"/><path d="M45 53v20m0-9h10" stroke={C.light} strokeWidth="4"/></>:kind===1?<><rect x="15" y="46" width="59" height="28" rx="5" fill={C.orange}/><path d="m31 60 9 8 17-17" pathLength="1" stroke={C.navy} strokeWidth="4" fill="none" strokeDasharray={`${ease(t)} 1`}/></>:kind===2?<><path d="M19 53h49v19H19Z" fill={C.orange}/><path d="M26 53v-9h18v9" fill="none" stroke={C.orange} strokeWidth="4"/><circle cx="60" cy="60" r="4" fill={C.navy}/></>:<><path d="M35 76V48h23v28" fill={C.orange}/><path d="m49 44 8 6 16-20" pathLength="1" stroke={C.light} strokeWidth="5" fill="none" strokeDasharray={`${ease(t)} 1`}/></>}</svg>;}
-export function ServicesScene({t,start,end}:{t:number;start:number;end:number}){
+export function ServicesScene({t,start,end,locale='fr'}:{t:number;start:number;end:number;locale?:TipLocale}){
  if(t<start||t>=end)return null;
+ const labels=tipLabels[locale];
  const local=t-start,step=Math.max(1.1,(end-start-.6)/4);
  const times=[0,1,2,3].map(i=>i*step);
- return <div style={{position:'absolute',inset:0,pointerEvents:'none'}}><Heading kicker="JAMM IMMO VOUS ACCOMPAGNE" first="Votre projet," second="à chaque étape."/><div style={{position:'absolute',left:64,top:610,width:896,display:'grid',gap:22}}>{['Acheter','Vendre','Louer','Gestion locative'].map((label,i)=>{const reveal=ease((local-i*.18)/.5),focus=ease((local-times[i])/.4)*(1-ease((local-(times[i+1]??end-start))/.5));return <div key={label} style={{height:177,position:'relative',display:'flex',alignItems:'center',gap:28,padding:'22px 28px',border:`2px solid ${focus>.3?C.light:C.edge}`,background:C.navy,borderRadius:23,opacity:.45+.55*reveal,transform:`translateY(${12*(1-reveal)}px)`}}><div style={{width:112,height:112,flexShrink:0,borderRadius:22,background:'#0D3A7F',display:'flex',alignItems:'center',justifyContent:'center'}}><ServiceIcon kind={i} t={local-i*.18}/></div><div data-fit-region={`service-${i}`} style={{fontSize:label.length>12?49:58,fontWeight:800,letterSpacing:-1.1,lineHeight:1.15}}>{label}</div><div style={{position:'absolute',bottom:0,left:26,height:5,width:(844)*ease((local-times[i])/Math.max(.5,(times[i+1]??end-start)-times[i])),borderRadius:3,background:C.orange,opacity:.5+.5*focus}}/></div>;})}</div></div>;
+ return <div style={{position:'absolute',inset:0,pointerEvents:'none'}}><Heading {...labels.serviceHeading}/><div style={{position:'absolute',left:64,top:610,width:896,display:'grid',gap:22}}>{labels.services.map((label,i)=>{const reveal=ease((local-i*.18)/.5),focus=ease((local-times[i])/.4)*(1-ease((local-(times[i+1]??end-start))/.5));return <div key={label} style={{height:177,position:'relative',display:'flex',alignItems:'center',gap:28,padding:'22px 28px',border:`2px solid ${focus>.3?C.light:C.edge}`,background:C.navy,borderRadius:23,opacity:.45+.55*reveal,transform:`translateY(${12*(1-reveal)}px)`}}><div style={{width:112,height:112,flexShrink:0,borderRadius:22,background:'#0D3A7F',display:'flex',alignItems:'center',justifyContent:'center'}}><ServiceIcon kind={i} t={local-i*.18}/></div><div data-fit-region={`service-${i}`} style={{fontSize:label.length>12?49:58,fontWeight:800,letterSpacing:-1.1,lineHeight:1.15}}>{label}</div><div style={{position:'absolute',bottom:0,left:26,height:5,width:(844)*ease((local-times[i])/Math.max(.5,(times[i+1]??end-start)-times[i])),borderRadius:3,background:C.orange,opacity:.5+.5*focus}}/></div>;})}</div></div>;
 }
 
-export function ToolsScene({t,start,end}:{t:number;start:number;end:number}){
+function CompactTools({locale, progress}: {locale: TipLocale; progress: number}) {
+  const [first, second] = tipLabels[locale].tools;
+  const reveal = ease(progress / .45);
+  const click = ease((progress - .44) / .3);
+  return <div data-tools="compact-v2" style={{position:'absolute',left:64,top:362,width:896}}>
+    <div data-fit-region="project-heading" style={{fontSize:77,fontWeight:800,lineHeight:1.13,letterSpacing:-2}}>
+      {first}<br/><span style={{color:C.light}}>{second}</span>
+    </div>
+    <svg viewBox="0 0 896 620" width="896" height="620" style={{marginTop:52}} aria-hidden>
+      <g strokeLinecap="round" strokeLinejoin="round" strokeWidth="12" stroke={C.cream} fill={C.navy}>
+        <rect x="73" y="61" width="728" height="464" rx="40"/>
+        <path d="M78 150H795" stroke={C.edge}/>
+        {[123,159,195].map(x=><circle key={x} cx={x} cy="107" r="10" fill={C.light} stroke="none"/>)}
+        <path d="M173 310l124-98 124 98m-217-12v149h185V298m-119 149v-99h56v99"
+          pathLength="1" strokeDasharray={`${.45+.55*reveal} 2`} fill="none" stroke={C.light}/>
+        <g transform={`translate(0 ${34*(1-reveal)})`}>
+          <rect x="505" y="203" width="177" height="240" rx="20" fill={C.cream}/>
+          <rect x="522" y="222" width="143" height="52" rx="8" stroke="none"/>
+          {Array.from({length:9},(_,i)=><rect key={i} x={522+(i%3)*51} y={295+Math.floor(i/3)*44}
+            width="40" height="33" rx="7" stroke="none" fill={i===8 ? C.orange : C.navy}/>)}
+        </g>
+        <circle cx="646" cy="398" r={34+92*click} opacity={4*click*(1-click)} fill="none" stroke={C.light}/>
+        <path d="M0 0L33 157l35-51 55 56 30-31-55-56 57-20Z"
+          transform={`translate(${646+50*(1-reveal)} ${398+51*(1-reveal)})`} fill={C.orange} stroke={C.navy}/>
+      </g>
+    </svg>
+  </div>;
+}
+
+export function ToolsScene({t,start,end,locale='fr',outroVersion}:{
+ t:number;start:number;end:number;locale?:TipLocale;outroVersion?:'compact-v2';
+}){
  if(t<start||t>=end)return null;
+ if(locale==='wo'||outroVersion==='compact-v2'){
+  return <CompactTools locale={locale} progress={(t-start)/(end-start)}/>;
+ }
+ // Preserve archived French renders that predate the compact ending.
  const local=t-start,second=ease((local-(end-start)*.48)/.5);
  return <div style={{position:'absolute',inset:0,pointerEvents:'none'}}><Heading kicker="LES OUTILS JAMM IMMO" first="Faites vos" second="simulations."/>
  <div style={{position:'absolute',left:64,top:610,width:896,height:377,padding:'28px 30px',background:C.navy,border:`2px solid ${C.edge}`,borderRadius:25}}><div data-fit-region="tool-title" style={{paddingBottom:4,fontSize:46,fontWeight:800,lineHeight:1.18,color:C.cream}}>Frais d’acquisition</div><div style={{fontSize:31,fontWeight:600,color:C.muted,lineHeight:1.35,marginTop:19,width:480}}>Préparez votre budget<br/>d’achat.</div><svg width="250" height="248" viewBox="0 0 250 248" style={{position:'absolute',right:30,top:98}}><rect x="38" y="12" width="179" height="213" rx="18" fill="#1F528F" stroke={C.edge} strokeWidth="3"/><rect x="60" y="34" width="135" height="50" rx="6" fill="#052351"/><path d="M78 60h95" pathLength="1" stroke={C.light} strokeWidth="5" strokeDasharray={`${ease(local/.9)} 1`}/>{[0,1,2,3,4,5,6,7,8].map(i=><rect key={i} x={62+(i%3)*46} y={105+Math.floor(i/3)*34} width="31" height="23" rx="5" fill={Math.floor(local*2.1)%9===i?C.orange:'#B7CBE1'}/>)}<path d="M16 211h192" stroke={C.orange} strokeWidth="4"/></svg><div style={{position:'absolute',left:30,bottom:29,display:'flex',alignItems:'center',gap:11,fontSize:29,fontWeight:700,color:C.light}}><Check p={ease(local/.8)}/>Simulations indicatives</div></div>

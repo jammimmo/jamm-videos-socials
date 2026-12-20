@@ -1,6 +1,7 @@
 import React from 'react';
 import {AbsoluteFill, Img, staticFile} from 'remotion';
-import {fieldAction, FieldMarks, isFieldKind} from './AdviceFieldMarks';
+import {fieldAction, FieldMarks, isFieldKind, localizeFieldAction} from './AdviceFieldMarks';
+import type {TipLocale} from './TipTerrainLabels';
 import {openingFor} from './AdvicePhotoOpening';
 import {tipV11Playback, tipV11CaptionMask, type TipV11Destination} from './tip-v11-caption-geometry';
 
@@ -34,22 +35,33 @@ const shots: Record<'clim'|'vente'|'meuble', Record<string, Shot>> = {
   },
 };
 
-// A recycled title is insufficient to select a shot. When the copy changes
-// return to the illustrated scene driven by the spoken words for this step.
-export function terrainFor(title: string, segment: Segment) {
+const furnitureWo: Partial<Record<Detail, [string,string]>> = {
+  furnish: ['Jënd','meebal yi'],
+  monthly: ['Luye bi','weer wu nekk'],
+  sum: ['Booleel','li ngay fay'],
+  balance: ['Tànnal','li la gënal'],
+};
+
+// Select the drawing from the approved source cue. Locale only controls
+// what is printed. Never fall back to French labels for a Wolof track.
+export function terrainFor(title: string, segment: Segment, locale:TipLocale='fr') {
   const cover = openingFor(title, 'hook');
   if (!cover || !/^(?:step[123]|takeaway)$/u.test(segment.id)) return;
   const words = segment.text.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
   const number = segment.id === 'takeaway' ? 0 : Number(segment.id.slice(-1));
   if (isFieldKind(cover.kind)) {
-    const field = fieldAction(cover.kind,words);
-    return {asset:cover.asset, kind:cover.kind, number, field, detail:'field' as const,
+    const original = fieldAction(cover.kind,words,segment.id);
+    if (!original) return;
+    const field = localizeFieldAction(original,locale);
+    return {asset:cover.asset, kind:cover.kind, number, field, locale, detail:'field' as const,
       label:field.label, camera:[0,56,1] as const};
   }
   if (cover.kind !== 'clim' && cover.kind !== 'vente' && cover.kind !== 'meuble') return;
   const shot = shots[cover.kind][segment.id];
   if (!shot.cue.test(words)) return;
-  return {...shot, asset:cover.asset, kind:cover.kind, number};
+  const label = locale==='wo' ? furnitureWo[shot.detail] : shot.label;
+  if (!label) return;
+  return {...shot, label, asset:cover.asset, kind:cover.kind, number, locale};
 }
 
 type Scene = NonNullable<ReturnType<typeof terrainFor>>;
@@ -150,8 +162,8 @@ export function TerrainMarks({shot,t,p}: {shot: Scene; t:number; p:number}) {
       </g>)}
     </g>
     <g fontSize="48" textAnchor="middle" fontWeight="700" fill={white} stroke={ink} strokeWidth="10" paintOrder="stroke">
-      <text x="300" y="820">Mobilier</text>
-      <text x="677" y="820">Loyers</text>
+      <text x="300" y="820">{shot.locale==='wo' ? 'Meebal' : 'Mobilier'}</text>
+      <text x="677" y="820">{shot.locale==='wo' ? 'Luye' : 'Loyers'}</text>
     </g>
   </g>;
   if (detail === 'balance') {
@@ -228,7 +240,7 @@ export function AdviceTerrain({shot, time, segment, destination}: {
     <div data-fit-region="terrain" style={{position:'absolute',left,top,width:right-left,whiteSpace:'nowrap',
       fontWeight:800,fontSize:destination==='tiktok'?77:83,lineHeight:1.07,letterSpacing:-2.6,color:white}}>
       <div style={{display:'flex',gap:18,alignItems:'center',height:55,marginBottom:13,fontSize:34,fontWeight:700,letterSpacing:1}}>
-        {shot.number ? <span>{shot.number} / 3</span> : 'À RETENIR'}
+        {shot.number ? <span>{shot.number} / 3</span> : shot.locale==='wo' ? 'FÀTTALIKUL' : 'À RETENIR'}
         <div style={{width:145,height:6,background:'#476791'}}><div style={{width:145*p,height:6,background:'#ff8417'}}/></div>
       </div>
       {shot.label[0]}<br/><span style={{color:amber}}>{shot.label[1]}</span>

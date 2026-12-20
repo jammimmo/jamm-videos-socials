@@ -112,7 +112,7 @@ async function main() {
     const narration = join(inputDirectory, 'non-publishable-tone.wav');
     const transcript = join(inputDirectory, 'word-timings.json');
     const durationSeconds = 60;
-    const plan = buildTipV11Narration(fixture);
+    const plan = buildTipV11Narration(fixture, {legacyOutro:true});
     await mkdir(inputDirectory, { recursive: true });
     await Promise.all([
       writeFile(narration, deterministicTone(durationSeconds), { mode: 0o600 }),

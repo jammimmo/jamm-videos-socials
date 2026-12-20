@@ -2,7 +2,8 @@ import { execFileSync, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { buildTipV11Narration, TIP_V11_TEMPLATE } from './tip-v11-contract.mjs';
+import { buildTipV11Narration, COMPACT_OUTRO, TIP_V11_TEMPLATE } from './tip-v11-contract.mjs';
+import { isCompactTake, paceNewOutro, OUTRO_TEMPO } from './tip-v11-outro.mjs';
 import { tipV11SpokenScript } from './generate-gemini-voiceover.mjs';
 import { voiceCacheHash } from './voice-profile.mjs';
 import { tipV11Effects } from './tip-v11-effects.mjs';
@@ -19,7 +20,12 @@ const TEMPO_HEADROOM_SECONDS = 0.25;
 const MAX_TAIL_PADDING_SECONDS = 2.5;
 const PCM_SAMPLE_RATE = 24_000;
 
-class TipNarrationDurationError extends Error {}
+export class TipNarrationDurationError extends Error {
+  constructor(message, seconds) {
+    super(message);
+    if (Number.isFinite(seconds) && seconds > 0 && seconds <= 360) this.durationMs = Math.round(seconds*1000);
+  }
+}
 
 function run(command, args, cwd) {
   return new Promise((resolvePromise, reject) => {
@@ -111,10 +117,35 @@ export async function normalizeTipV11Narration(root, raw, normalizedPath, option
   let normalizedSeconds;
   let paddingSamples = 0;
   if (options?.exactTourV8) {
-    const measured = padShortNgorNarration(await readFile(normalizedPath));
+    const compact = options.freshPlan?.outroVersion===COMPACT_OUTRO;
+    let audio = await readFile(normalizedPath);
+    if (compact) {
+      const pcm = reviewedPcmData(audio);
+      const seconds = pcm ? pcm.length / (2 * PCM_SAMPLE_RATE) : NaN;
+      if (!Number.isFinite(seconds) || seconds < MIN_NARRATION_SECONDS || seconds > MAX_NARRATION_SECONDS) {
+        throw new TipNarrationDurationError(`V11 normalized narration outside 58.5–119 s (${seconds.toFixed(3)} s; raw ${rawSeconds.toFixed(3)} s; tempo ${tempo}×)`, seconds);
+      }
+      // Time the transition before the change. Score and seal the result
+      // afterwards. The normal render measures captions on the final PCM.
+      const temporary = normalizedPath+'.'+randomUUID();
+      const planFile = temporary+'.spec.json', alignmentFile = temporary+'.timings.json';
+      try {
+        await writeFile(planFile, JSON.stringify(options.freshPlan), {flag:'wx',mode:0o600});
+        await run(process.env.TIP_SOURCE_PYTHON || 'python3',
+          [...tipV11AlignmentArguments(normalizedPath,planFile,alignmentFile,
+            {reviewedSource:true,localWordTimings:options.localWordTimings}),'--outro-boundary'],root);
+        const timing = JSON.parse(await readFile(alignmentFile,'utf8'));
+        audio = paceNewOutro(audio,timing.segments ?? options.freshPlan.segments.map(segment =>
+          segment.id==='takeaway' ? {...segment,end:timing.outroStart} :
+          segment.id==='services' ? {...segment,start:timing.outroStart} : segment));
+      } finally {
+        await Promise.all([planFile,alignmentFile].map(path=>rm(path,{force:true})));
+      }
+    }
+    const measured = padShortNgorNarration(audio);
     normalizedSeconds = measured.normalizedSeconds;
     paddingSamples = measured.paddingSamples;
-    if (paddingSamples) {
+    if (paddingSamples || compact) {
       const temporary = `${normalizedPath}.${randomUUID()}.tmp`;
       try {
         await writeFile(temporary, measured.wav, { flag: 'wx', mode: 0o600 });
@@ -128,10 +159,11 @@ export async function normalizeTipV11Narration(root, raw, normalizedPath, option
   }
   if (!Number.isFinite(normalizedSeconds) || normalizedSeconds < MIN_NARRATION_SECONDS
     || normalizedSeconds > MAX_NARRATION_SECONDS) {
-    throw new TipNarrationDurationError(`V11 normalized narration outside 58.5–119 s (${normalizedSeconds.toFixed(3)} s; raw ${rawSeconds.toFixed(3)} s; tempo ${tempo}×)`);
+    throw new TipNarrationDurationError(`V11 normalized narration outside 58.5–119 s (${normalizedSeconds.toFixed(3)} s; raw ${rawSeconds.toFixed(3)} s; tempo ${tempo}×)`, normalizedSeconds);
   }
   console.log(`V11 narration measured: ${rawSeconds.toFixed(3)} s raw, ${normalizedSeconds.toFixed(3)} s normalized, tempo ${tempo}×, ${paddingSamples} tail padding samples`);
-  return { rawSeconds, normalizedSeconds, tempo, ...(paddingSamples > 0 && { paddingSamples }) };
+  return { rawSeconds, normalizedSeconds, tempo, ...(paddingSamples > 0 && { paddingSamples }),
+    ...(options?.exactTourV8 && options.freshPlan?.outroVersion===COMPACT_OUTRO && {outroTempo:OUTRO_TEMPO}) };
 }
 
 export async function renderTipV11(spec, {
@@ -140,7 +172,7 @@ export async function renderTipV11(spec, {
   if (!root) throw new Error('Renderer root is required');
   if (localWordTimings && !localNarration) throw new Error('Local word timings require local narration');
   if (spec.reviewedNarration && (localNarration || assistantEnabled)) throw new Error('Reviewed V11 narration requires the approved standard scenes');
-  const plan = buildTipV11Narration(spec, { assistantEnabled });
+  let plan = buildTipV11Narration(spec, { assistantEnabled });
   const outDir = resolve(root, 'out/batch');
   const audioDir = resolve(root, 'public/audio/voiceovers');
   const specPath = resolve(outDir, `${plan.id}.spec.json`);
@@ -164,12 +196,18 @@ export async function renderTipV11(spec, {
     narration = await getNarration(root, audioDir, plan);
   }
   const raw = narration.path;
+  // An existing private take is immutable. Its sealed WAV determines
+  // the matching wording and graphic, even after a later renderer upgrade.
+  if ((spec.reviewedNarration || localNarration) && !isCompactTake(await readFile(raw))) {
+    plan = buildTipV11Narration(spec,{assistantEnabled,legacyOutro:true});
+  }
   const normalizedPath = resolve(root, 'public', normalized);
   if (raw === normalizedPath) throw new Error('Narration input must differ from processed output');
   const failureCodePath = process.env.TIP_V11_ALIGNMENT_FAILURE_CODE_FILE;
   const exactTourV8 = narration.source === 'provider' || narration.source === 'cache';
   try {
-    await normalizeTipV11Narration(root, raw, normalizedPath, { exactTourV8, alreadyNormalized: narration.alreadyNormalized === true });
+    await normalizeTipV11Narration(root, raw, normalizedPath, { exactTourV8,
+      ...(exactTourV8 && {freshPlan:plan}), alreadyNormalized: narration.alreadyNormalized === true });
   } catch (error) {
     if (exactTourV8 && error instanceof TipNarrationDurationError && failureCodePath) {
       await writeFile(failureCodePath, 'narration_duration_out_of_range\n', { mode: 0o600, flag: 'wx' });
@@ -189,6 +227,7 @@ export async function renderTipV11(spec, {
   const captionGeometryRunId = randomUUID();
   const geometryDirectory = resolve(root, 'out/TipV11Fr', geometryArtifactDirectory(captionGeometryRunId));
   const props = {
+    ...(plan.outroVersion && {outroVersion:plan.outroVersion}),
     captionGeometryRunId,
     title: plan.title,
     segments: alignment.segments,

@@ -4,6 +4,8 @@ import {IllustratedScene, illustratedTopic, type IllustratedTopic} from './TipV1
 import {AdvicePhotoOpening, openingFor} from './AdvicePhotoOpening';
 import {AdviceTerrain, terrainFor} from './AdviceTerrain';
 import {TipV11Outro} from './TipV11Outro';
+import type {TipLocale} from './TipTerrainLabels';
+import wolofTips from './advice-terrain-wo.json';
 import {ServicesScene, ToolsScene} from './TipV11Project';
 import {FaucetEvidence, WaterIllustration} from './TipV11Water';
 import {captionSampleFrames, containsBounds, geometryArtifactDirectory, mergeBounds, pixelBounds, tipV11CaptionMask,
@@ -12,6 +14,10 @@ import {captionSampleFrames, containsBounds, geometryArtifactDirectory, mergeBou
 export type TipV11Segment = {id: string; start: number; end: number; text: string};
 export type TipV11FrProps = {
   title: string;
+  locale?: TipLocale;
+  outroVersion?: 'compact-v2';
+  sourceTitle?: string;
+  sourceSegments?: {id: string; text: string}[];
   segments: TipV11Segment[];
   captions: CaptionCue[];
   captionGeometryRunId?: string;
@@ -472,9 +478,55 @@ function TipCaption({text, fontsReady, sample, viewport, top, safeBounds, mask}:
   );
 }
 
+// The approved French brief selects the assets and gestures. All timing and
+// visible text come from the Wolof version. Reject mismatches before painting
+// even the first frame, so an unreviewed French illustration cannot leak in.
+export function wolofTerrainScenes({title, sourceTitle, segments, sourceSegments}: Pick<
+  TipV11FrProps, 'title' | 'sourceTitle' | 'segments' | 'sourceSegments'
+>) {
+  const cover = sourceTitle && openingFor(sourceTitle, 'hook');
+  const edition = wolofTips.find(row => row.titleFr === sourceTitle && row.titleWo === title);
+  if (!sourceTitle || !cover || !edition || cover.kind !== edition.kind) {
+    throw new Error('Wolof tips need the translated title of the registered source photo');
+  }
+  const order = ['greeting', 'hook', 'step1', 'step2', 'step3', 'takeaway', 'services', 'tools',
+    'assistant', 'domain', 'contact', 'phone', 'socials', 'signature'];
+  let previous = -1;
+  let end = 0;
+  for (const active of segments) {
+    const index = order.indexOf(active.id);
+    if (index <= previous || !active.text?.trim() || !Number.isFinite(active.start) || !Number.isFinite(active.end)
+      || active.start < end || active.end <= active.start) {
+      throw new Error(`Invalid Wolof scene or timing at ${active.id}`);
+    }
+    previous = index;
+    end = active.end;
+  }
+  const shots = new Map<string, NonNullable<ReturnType<typeof terrainFor>>>();
+  for (const pair of edition.segments) {
+    const active = segments.find(segment => segment.id === pair.id);
+    const originals = sourceSegments?.filter(segment => segment.id === pair.id);
+    if (!active || active.text !== pair.wo || originals?.length !== 1 || originals[0].text !== pair.fr) {
+      throw new Error(`Missing or mismatched Wolof translation for ${pair.id}`);
+    }
+    if (pair.id === 'hook') continue;
+    const shot = terrainFor(sourceTitle, {...active, text: originals[0].text}, 'wo');
+    if (!shot || shot.asset !== cover.asset || shot.locale !== 'wo') {
+      throw new Error(`No matching Wolof shot for ${active.id}`);
+    }
+    shots.set(active.id, shot);
+  }
+  if (shots.size !== 4) throw new Error('Expected three Wolof steps and one takeaway');
+  return {sourceTitle, shots};
+}
+
 export const TipV11Fr: React.FC<TipV11FrProps> = ({
   title, segments, captions, audio, assistantEnabled, phoneGroups, visualTopic, captionGeometryRunId, destination,
+  locale = 'fr', sourceTitle, sourceSegments, outroVersion,
 }) => {
+  const wolof = React.useMemo(() => locale === 'wo'
+    ? wolofTerrainScenes({title, sourceTitle, segments, sourceSegments}) : undefined,
+  [locale, title, sourceTitle, segments, sourceSegments]);
   const layout = tipV11Layout(destination);
   const playback = tipV11Playback(destination);
   const captionMask = React.useMemo(() => tipV11CaptionMask(destination), [destination]);
@@ -516,21 +568,24 @@ export const TipV11Fr: React.FC<TipV11FrProps> = ({
     ?? segments.find(segment => segment.id === 'domain');
   const signature = segments.find(segment => segment.id === 'signature');
   const showSignature = Boolean(signature && time >= signature.start);
-  const photo = !outro || time < outro.start ? openingFor(title, active?.id) : undefined;
-  const terrain = active && (!outro || time < outro.start) ? terrainFor(title, active) : undefined;
+  const photo = !outro || time < outro.start ? openingFor(wolof?.sourceTitle ?? title, active?.id) : undefined;
+  const terrain = active && (!outro || time < outro.start)
+    ? (wolof ? wolof.shots.get(active.id) : terrainFor(title, active)) : undefined;
   let scene: React.ReactNode = null;
   let sceneScale = 1;
   if (outro && time >= outro.start) {
-    scene = <TipV11Outro time={time} segments={segments} start={outro.start} end={durationInFrames / fps}
+    scene = <TipV11Outro locale={locale} time={time} segments={segments} start={outro.start} end={durationInFrames / fps}
       assistantEnabled={assistantEnabled} phoneGroups={phoneGroups} compactSocials={destination !== undefined}
       headingOffset={playback.sceneOffset} />;
   } else if (active && !photo && !terrain) {
     // Hold the current drawing across pauses between voice sections.
     const visualTime = Math.max(active.start, Math.min(time, active.end - .001));
     if (active.id === 'services') {
-      scene = <ServicesScene t={visualTime} start={active.start} end={active.end} />;
+      scene = <ServicesScene locale={locale} t={visualTime} start={active.start} end={active.end} />;
     } else if (active.id === 'tools') {
-      scene = <ToolsScene t={visualTime} start={active.start} end={active.end} />;
+      scene = <ToolsScene locale={locale} outroVersion={outroVersion} t={visualTime} start={active.start} end={active.end} />;
+    } else if (wolof) {
+      throw new Error(`Unsupported Wolof scene ${active.id}`);
     } else {
       const sceneProgress = progress((visualTime - active.start) / Math.max(.1, active.end - active.start));
       const water = visualTopic === 'water' && (!story || (story === 'tap' && !['greeting','hook'].includes(active.id))) ? WaterIllustration({
@@ -548,9 +603,10 @@ export const TipV11Fr: React.FC<TipV11FrProps> = ({
 
   return (
     <AbsoluteFill ref={viewport} style={{fontFamily: 'Poppins, sans-serif', color: cream, background: '#062B73', overflow: 'hidden'}}>
-      <style>{fontCss() + '*{box-sizing:border-box}'}</style>
+      <style>{fontCss() + '*{box-sizing:border-box}[data-wo-headline]::first-line{color:#ffad4d}'}</style>
       <AbsoluteFill style={{background: 'radial-gradient(ellipse at 65% 35%,#0B46B6 0%,#062B73 58%,#041D4C 100%)'}} />
-      {photo && <AdvicePhotoOpening cover={photo} time={time} compact={destination === 'tiktok'} />}
+      {photo && <AdvicePhotoOpening cover={photo} time={time} compact={destination === 'tiktok'}
+        title={title} locale={locale} fontsReady={fontsReady} />}
       {terrain && active && <AdviceTerrain shot={terrain} time={time} segment={active} destination={destination}/>}
       <AbsoluteFill style={{transform: `translate(${layout.left}px, ${layout.top}px) scale(${layout.scale})`,
         transformOrigin: 'top left'}}>

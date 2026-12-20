@@ -6,7 +6,7 @@ export { readScoreReport, score } from './measure-tip-source.mjs';
 import { buildSourceScoringInput } from './score-tip-source.mjs';
 import { buildTipV11Narration } from './tip-v11-contract.mjs';
 import { generateSpeechPcm, pcmToWav } from './generate-gemini-voiceover.mjs';
-import { normalizeTipV11Narration } from './render-tip-v11.mjs';
+import { normalizeTipV11Narration, TipNarrationDurationError } from './render-tip-v11.mjs';
 import { qualifyTipSource, validSourceJob, validateTipSourceJob } from './qualify-tip-source.mjs';
 import { updateTipSourceAttempt } from './tip-source-attempt.mjs';
 import { TIP_DELIVERY_ORIGIN } from './tip-v11-reviewed-narration.mjs';
@@ -80,7 +80,9 @@ export async function runTipSourceWork(event, env, dependencies = {}) {
     await writeFile(raw, pcmToWav(pcm), { mode: 0o600, flag: 'wx' });
     failure = 'source_evidence_inconclusive';
     diagnostic = { stage: 'normalization_failed', reason: 'normalization_failed', measurementAttempts: 0 };
-    await (dependencies.normalize ?? normalizeTipV11Narration)(root, raw, normalized, { exactTourV8: true });
+    await (dependencies.normalize ?? normalizeTipV11Narration)(root, raw, normalized, {
+      exactTourV8: true, freshPlan: work.plan,
+    });
     const measured = await measureSource(dependencies.score ?? score, draftFile, normalized, scratch, env, {
       remeasureUnconfirmedPhone: true,
     });
@@ -94,7 +96,11 @@ export async function runTipSourceWork(event, env, dependencies = {}) {
     );
     if (result.status !== 'confirmed') throw new Error('Source delivery unconfirmed');
     return { status: 'confirmed', sourceJob: work.sourceJob, receipt: result.receipt };
-  } catch {
+  } catch (error) {
+    if (diagnostic?.stage==='normalization_failed' && error instanceof TipNarrationDurationError
+      && Number.isInteger(error.durationMs)) {
+      diagnostic = {...diagnostic, alignment_code:'duration_invalid', duration_ms:error.durationMs};
+    }
     // Capture under the live started lease. Transfer retries are byte-for-byte
     // and a failed transfer never changes the recorded qualification failure.
     const capsule = await captureFailureCapsule(scratch, work.sourceJob, diagnostic, env, dependencies.uploadCapsule)

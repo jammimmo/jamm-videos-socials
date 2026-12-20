@@ -281,7 +281,9 @@ test('V11 consumes exactly the French advice and adds the reviewed brand narrati
   assert.equal(buildTipV11Narration({ ...spec, title: 'Évier en visite' }).visualTopic, 'water');
   assert.match(enabled.script, /^Salam alikoum ! Nanga def \?/u);
   assert.match(enabled.script, /acheter, vendre, louer .*gestion locative/u);
-  assert.match(enabled.script, /frais d’acquisition et la rentabilité locative/u);
+  assert.match(enabled.script, /Préparez votre projet avec nos outils en ligne\./u);
+  assert.doesNotMatch(disabled.script, /simulations|indicatives|frais d’acquisition|rentabilité locative/iu);
+  assert.match(buildTipV11Narration(spec, {legacyOutro:true}).script, /Les simulations restent indicatives/u);
   assert.match(enabled.script, /retrouver une annonce.*parler à un conseiller/u);
   assert.match(enabled.script, /jamm immo point com/u);
   assert.match(enabled.script, /nos réseaux sociaux/u);
