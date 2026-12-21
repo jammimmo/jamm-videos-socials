@@ -222,7 +222,7 @@ class UntimedSocialsTest(unittest.TestCase):
                         self.assertEqual(row['measurement']['point_words_credited'], 0)
                     else:
                         self.assertEqual(result['status'], 'inconclusive')
-                    self.assertEqual(calls, int(stream == 'crop'))
+                    self.assertEqual(calls, int(stream == 'crop' or name == 'uncertain brand'))
         shifted = deepcopy(self.crop)
         for row_index, field in ((0, 2), (1, 1), (1, 2), (2, 1)):
             shifted[row_index][field] += 1 / SAMPLE_RATE
@@ -239,6 +239,41 @@ class UntimedSocialsTest(unittest.TestCase):
                     self.assertEqual(report['status'], 'inconclusive')
                 else:
                     self.assertEqual(report['segments'][1]['measurement']['method'], 'ordinary_untimed_words_scored_as_edits_v1')
+
+    def test_weak_brand_beside_a_point_needs_one_complete_independently_timed_read(self):
+        from copy import deepcopy
+        weak, timed = deepcopy(self.full), deepcopy(self.crop)
+        weak[3][3] = .485
+        timed[0][2] = timed[1][1] = .4
+        timed[1][2] = timed[2][1] = .58
+        result, calls = self.measure(full=weak, crop=timed)
+        self.assertEqual((result['status'], calls), ('matched', 1))
+        row = result['segments'][1]
+        self.assertEqual(row['observed_words'][:4], ['suivez', None, 'jamm', 'immo'])
+        proof = row['measurement']
+        self.assertEqual((proof['credited_words_source'], proof['full_brand_words_credited'], proof['edit_count']),
+                         ('focused_audio', 0, 1))
+        a, b = proof['focused_word_interval_samples']
+        self.assertTrue(a < proof['point_sample'] < b)
+        self.assertEqual(proof['focused_brand_min_probability'], .97)
+        self.assertEqual(proof['decoded_pcm_sha256'], sha256(self.decoded))
+        for i, column, value in ((1, 0, 'jamais'), (1, 3, .59), (2, 3, .59), (2, 0, 'Jean'), (3, 0, 'autre'),
+                                 (7, 3, .59), (5, 0, 'deux'), (0, 2, .42), (8, 2, 3.6), (3, 1, .46)):
+            bad = deepcopy(timed)
+            bad[i][column] = value
+            with self.subTest(row=i, column=column, value=value):
+                result, calls = self.measure(full=weak, crop=bad)
+                self.assertEqual((result['status'], calls), ('inconclusive', 1))
+        # A different temporal event cannot stand in for the point.
+        moved = deepcopy(timed)
+        moved[1][2] = moved[2][1] = .45
+        for bad in (self.crop, [], moved, timed[:5] + timed[6:]):
+            result, calls = self.measure(full=weak, crop=bad)
+            self.assertEqual((result['status'], calls), ('inconclusive', 1))
+        conflict = deepcopy(weak)
+        conflict[3][0] = 'Jean'
+        result, calls = self.measure(full=conflict, crop=timed)
+        self.assertEqual((result['status'], calls), ('inconclusive', 0))
 
     def test_only_the_fixed_scene_with_its_preserved_audible_pcm_can_use_a_point(self):
         from audit_tip_v11_speech import compare_french_segments

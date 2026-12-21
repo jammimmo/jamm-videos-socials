@@ -1430,7 +1430,8 @@ def verify_socials_scene_samples(decoded_pcm, lag_samples, directory, segments, 
         return None
 
 
-def fixed_socials_point(rows, first, cut, offset, limit, decoded_pcm, *, focused, fused_context=False):
+def fixed_socials_point(rows, first, cut, offset, limit, decoded_pcm, *, focused, fused_context=False,
+                        confirm_point=None):
     """Validate one untimed interior word while keeping its two neighbors distinct."""
     if not isinstance(rows, list) or not 1 <= len(rows) <= MAX_RECOGNIZED_WORDS:
         return None
@@ -1455,14 +1456,33 @@ def fixed_socials_point(rows, first, cut, offset, limit, decoded_pcm, *, focused
             # In the alternate focused view one literal fused interval can
             # corroborate placement; it never supplies any reported word.
             uncredited = fused_context and len(scene) == 2 and text.strip().lower() == 'jamimo'
-            if (right > cut or (probability < MIN_WORD_PROBABILITY and not uncredited)
+            # A weak "Djam" beside the point may only request a fresh read.
+            # Its spelling and confidence never enter the scored words.
+            weak_trigger = not focused and len(scene) == 2 and text.strip().lower() == 'djam'
+            if (right > cut or (probability < MIN_WORD_PROBABILITY and not uncredited and not weak_trigger)
                 or not re.fullmatch(r'[^\W\d_]+[.,!?]?', text.strip())):
                 return None
             if left < right and not any(audible_windows(decoded_pcm[left * 2:right * 2], SAMPLE_RATE)):
                 return None
             scene.append(row)
             indices.append(index)
-    if len(scene) != len(FIXED_SOCIALS_WORDS) - int(fused_context) or points != indices[1:2]:
+    if len(scene) != len(FIXED_SOCIALS_WORDS) - int(fused_context):
+        return None
+    if confirm_point is not None:
+        # No uncertain row, fusion or zero-duration interval is admissible in
+        # the corroborating decode. Keep the original point as a full edit.
+        if (not focused or fused_context or points
+            or not round(scene[1][1] * SAMPLE_RATE) + offset <= confirm_point <= round(scene[1][2] * SAMPLE_RATE) + offset
+            or any(len(normalized_words('socials', r[0])) != 1 for r in scene)):
+            return None
+        heard = segment_words('socials', scene)
+        actual = canonical_fixed_brand_words('socials', list(FIXED_SOCIALS_WORDS), heard, scene)
+        if heard == [*FIXED_SOCIALS_WORDS[:2], 'djam', 'imo', *FIXED_SOCIALS_WORDS[4:]] and measured_dakar_brand_pair(scene, 2):
+            actual = [*heard[:2], 'jamm', 'immo', *heard[4:]]
+        return {'index': indices[1], 'actual': actual,
+                'bounds': [(round(r[1] * SAMPLE_RATE) + offset, round(r[2] * SAMPLE_RATE) + offset) for r in scene],
+                'brand_min_probability': min(scene[2][3], scene[3][3])}
+    if points != indices[1:2]:
         return None
     point = round(scene[1][1] * SAMPLE_RATE) + offset
     if (not first < point < cut or scene[1][0].strip().lower() != 'aussi'
@@ -1473,6 +1493,11 @@ def fixed_socials_point(rows, first, cut, offset, limit, decoded_pcm, *, focused
     expected = list(FIXED_SOCIALS_WORDS)
     bounds = [(round(row[1] * SAMPLE_RATE) + offset, round(row[2] * SAMPLE_RATE) + offset) for row in scene]
     row_words = [normalized_words('socials', row[0]) for row in scene]
+    if not focused and scene[2][3] < MIN_WORD_PROBABILITY:
+        if (row_words != [[w] for w in [*expected[:2], 'djam', 'imo', *expected[4:]]]
+            or scene[3][0].strip().lower() != 'imo'):
+            return None
+        return {'index': points[0], 'point': point, 'bounds': bounds, 'needs_timed_read': True}
     if fused_context:
         if (not focused or scene[2][0].strip().lower() != 'jamimo'
             or row_words != [[word] for word in [*expected[:2], 'jamimo', *expected[4:]]]):
@@ -1557,8 +1582,19 @@ def verify_untimed_socials_samples(decoded_pcm, lag_samples, directory, segments
     if window is None:
         return None
     start, end, window_rows, window_wav_sha = window
-    focused = fixed_socials_point(window_rows, first, cut, start, (end - start) / SAMPLE_RATE, decoded_pcm, focused=True)
-    if focused is not None and focused['point'] == full['point']:
+    additional = full.get('needs_timed_read', False)
+    focused = fixed_socials_point(window_rows, first, cut, start, (end - start) / SAMPLE_RATE, decoded_pcm,
+                                  focused=True, confirm_point=full['point'] if additional else None)
+    if additional:
+        if (not focused or focused['actual'] != expected
+            or any(max(a[0], b[0]) >= min(a[1], b[1])
+                   for i, (a, b) in enumerate(zip(full['bounds'], focused['bounds'])) if i != 1)):
+            return None
+        observed = [*focused['actual'][:1], None, *focused['actual'][2:]]
+        evidence = {'focused_brand_min_probability': focused['brand_min_probability'],
+                    'credited_words_source': 'focused_audio', 'full_brand_words_credited': 0,
+                    'focused_word_interval_samples': list(focused['bounds'][1])}
+    elif focused is not None and focused['point'] == full['point']:
         observed = [*focused['actual'][:1], None, *focused['actual'][2:]]
         evidence = {'focused_brand_min_probability': focused['brand_min_probability']}
     else:

@@ -769,6 +769,38 @@ class CorroboratedSignatureTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.compare(self.full, self.focus, sound=sound)
 
+    def test_two_farewells_allow_one_bounded_read_with_the_prior_phrase(self):
+        full, first = self.full[:2], self.focus[:2]
+        strong = [*self.body[-2:], *[{**row, 'probability': .97} for row in self.full]]
+        strong[4]['word'], strong[5]['word'] = 'Jamm', 'Immo'
+        untouched = [dict(row) for row in self.body + full]
+        reader = Mock(side_effect=[first, strong])
+        result = align_with_signature_retry(self.segments, self.body + full, self.duration, self.sound, reader)
+        self.assertEqual(result['method'], 'french-v11-word-anchors-signature-retry')
+        self.assertEqual([call.args[0] for call in reader.call_args_list],
+                         [self.body[-1]['end'], self.body[-2]['start']])
+        self.assertEqual(self.body + full, untouched)
+        self.assertEqual(result['segments'][-1]['text'], self.segments[-1]['text'])
+        for index, changes in ((4, {'word': 'Jean'}), (5, {'probability': .599}), (0, {'word': 'autres'}),
+                               (6, {'word': 'non'}), (2, {'start': self.body[-1]['end'] - .01}),
+                               (7, {'end': self.duration + .1}), (4, {'probability': float('nan')})):
+            bad = [dict(row) for row in strong]
+            bad[index].update(changes)
+            with self.subTest(index=index, mutation=changes), self.assertRaises(SignatureEvidenceError):
+                align_with_signature_retry(self.segments, self.body + full, self.duration, self.sound,
+                                           Mock(side_effect=[first, bad]))
+        for bad in ([], strong[:6], strong[:-1], strong[:4] + strong[5:]):
+            with self.assertRaises(SignatureEvidenceError):
+                align_with_signature_retry(self.segments, self.body + full, self.duration, self.sound,
+                                           Mock(side_effect=[first, bad]))
+        for prior, crop, sound in ((full, first, [(0, 58.25), (61.1, 61.3)]),
+                                   (full + [{**self.full[2], 'word': 'ailleurs'}], first, self.sound),
+                                   (full, [*first, {**self.focus[2], 'word': 'autre'}], self.sound)):
+            reader = Mock(side_effect=[crop, strong])
+            with self.assertRaises(SignatureEvidenceError):
+                align_with_signature_retry(self.segments, self.body + prior, self.duration, sound, reader)
+            reader.assert_called_once()
+
     def test_disjoint_brand_windows_or_duplicate_socials_boundary_do_not_corroborate(self):
         shifted = [dict(r) for r in self.focus]
         shifted[2].update(start=59.6, end=59.8)
