@@ -869,3 +869,105 @@ class GreetingPositionTests(unittest.TestCase):
         self.assertEqual(actual, align(SEGMENTS, words, 70, sound))
         self.vad.assert_not_called()
         self.recrop.assert_not_called()
+
+
+class ReviewedClosingBrandTests(unittest.TestCase):
+    def setUp(self):
+        self.scenes = [*SEGMENTS[:-2],
+            {'id': 'socials', 'text': 'Suivez aussi Jamm Immo sur nos réseaux sociaux pour retrouver nos prochains conseils.'},
+            {'id': 'signature', 'text': 'À bientôt ! Jamm Immo ! Kër gu baax, xel mu dal !'}]
+        self.duration = 62.28754166666667
+
+        def rows(words, starts, ends, confidence):
+            return [dict(word=w, start=s, end=e, probability=p)
+                    for w, s, e, p in zip(words.split(), starts, ends, confidence)]
+        # Timing-only fixture. The two final placeholders never receive lexical credit.
+        context = rows('pour retrouver nos prochains conseils',
+                       [56.86,57.16,57.50,57.66,58.0], [57.16,57.50,57.66,58.0,58.30],
+                       [.9994,.9953,.9995,.9999,.9995])
+        earlier = speech(self.scenes)[:-15]
+        factor = 56.80 / earlier[-1]['end']
+        self.body = [{**r, 'probability':.99,'start':r['start']*factor, 'end':r['end']*factor}
+                     for r in earlier] + context
+        self.full = rows('À bientôt Jame Imo suite finale',
+                         [58.3,58.92,59.56,60.02,60.7,61.4], [58.92,59.2,60.02,60.28,61.12,62.02],
+                         [.5142,.9995,.357,.8072,.5838,.7886])
+        self.crop = rows('À bientôt Jamme Imo suite finale',
+                         [58.2,58.92,59.62,60.1,60.7,61.54], [58.92,59.2,60.1,60.28,61.12,62],
+                         [.5514,.9957,.4485,.8372,.6297,.756])
+        self.wider = rows('pour retrouver nos prochains conseils À bientôt Jam Imo suite finale',
+                          [57.06,57.22,57.48,57.66,58.,58.58,58.92,59.64,59.98,60.68,61.32],
+                          [57.22,57.48,57.66,58.,58.32,58.92,59.2,59.98,60.28,61.14,62.],
+                          [.8813,.9838,.9905,.9952,.9843,.6623,.9985,.7602,.5561,.5976,.7122])
+        self.sound = [(0,58.30),(58.80,59.2),(59.56,60.28),(60.7,61.12),(61.4,62)]
+
+    def close(self, *, reviewed=True, greeting=False):
+        from unittest.mock import patch
+        self.decoder = Mock(side_effect=[self.crop, self.wider])
+        body = self.body if not greeting else [
+            {'word':'bonjour', 'start':.3, 'end':.78, 'probability':.5}, *self.body[4:]]
+        with patch('align_tip_v11.greeting_speech_samples', return_value=16384):
+            return align_with_phone_retry(self.scenes, body + self.full, self.duration, self.sound,
+                self.decoder, Mock(side_effect=AssertionError), reviewed_signature=reviewed,
+                opening_pcm=(1200).to_bytes(2,'little',signed=True)*1494901 if greeting else None)
+
+    def test_reproduces_two_matches_without_new_authority(self):
+        with self.assertRaises(SignatureEvidenceError) as failed:
+            self.close(reviewed=False)
+        self.assertEqual(failed.exception.reason, 'signature_retry_insufficient')
+        self.assertEqual(failed.exception.metrics, {'matched_words':2, 'expected_words':10})
+        self.decoder.assert_called_once_with(58.3)
+
+    def test_reread_uses_one_native_canonical_brand_without_splicing(self):
+        untouched = [dict(r) for r in self.body + self.full + self.crop + self.wider]
+        result = self.close()
+        clean = canonical_signature_brand(self.wider[5:], self.sound, self.duration)
+        expected = align(self.scenes, self.body + clean, self.duration, self.sound, signature_boundary=58.30)
+        self.assertEqual(result, {**expected, 'method':'french-v11-word-anchors-signature-retry'})
+        self.assertTrue(result['reviewRequired'])
+        self.assertEqual([c.args[0] for c in self.decoder.call_args_list], [58.3,57.16])
+        self.assertEqual(untouched, self.body + self.full + self.crop + self.wider)
+        self.assertEqual(result['segments'][-1]['text'], self.scenes[-1]['text'])
+
+    def test_greeting_vad_path_rechecks_both_closings(self):
+        result = self.close(greeting=True)
+        self.assertEqual(result['greetingEvidenceMethod'], 'french-v11-pcm-vad-before-hook-v1')
+        self.assertEqual(result['method'], 'french-v11-word-anchors-signature-retry')
+        self.assertTrue(result['reviewRequired'])
+        self.assertEqual(self.decoder.call_count, 2)
+
+    def test_another_script_conflict_amount_or_weak_existing_imo_never_triggers(self):
+        for source, index, change in [
+            (self.full, 2, {'word':'autre'}), (self.crop, 2, {'probability':.85}),
+            (self.full, 3, {'probability':.599}), (self.crop, 3, {'probability':float('nan')}),
+            (self.crop, 4, {'word':'non'}), (self.full, 5, {'word':'50'}),
+            (self.body, -4, {'word':'ailleurs'}), (self.body, -2, {'probability':.59}),
+            (self.scenes, -1, {'text':SEGMENTS[-1]['text']}),
+        ]:
+            saved = source[index]
+            source[index] = {**saved, **change}
+            with self.subTest(index=index, change=change), self.assertRaises(SignatureEvidenceError):
+                self.close()
+            self.decoder.assert_called_once()
+            source[index] = saved
+
+    def test_no_partial_or_invented_correction_no_stitching_no_loop(self):
+        for index, change in [(0, {'word':'autre'}), (1, {'word':'autre'}), (5, {'word':'et'}),
+                              (7, {'word':'Jamme'}), (7, {'probability':.599}), (8, {'word':'mot'}),
+                              (8, {'start':60.20}), (8, {'end':60.03}), (9, {'word':'jamais'}),
+                              (10, {'word':'50'}), (10, {'end':65})]:
+            saved = self.wider[index]
+            self.wider[index] = {**saved, **change}
+            with self.subTest(index=index, change=change), self.assertRaises(SignatureEvidenceError):
+                self.close()
+            self.assertEqual(self.decoder.call_count,2)
+            self.wider[index] = saved
+        self.wider = self.wider[:-1]
+        with self.assertRaises(SignatureEvidenceError):
+            self.close()
+
+    def test_silent_or_short_continuation_never_extends_a_brand(self):
+        self.sound[-1] = (61.40,61.60)
+        with self.assertRaises(SignatureEvidenceError):
+            self.close()
+        self.decoder.assert_called_once()

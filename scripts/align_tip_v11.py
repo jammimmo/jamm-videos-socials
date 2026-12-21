@@ -521,7 +521,68 @@ def contextual_signature_tail(segments, words, split, focused, boundary, sound, 
     return canonical_signature_brand(tail, sound, duration)
 
 
-def align_with_signature_retry(segments, words, duration, sound, recognize_tail, *, defer_domain=False, first_scene_start=0):
+def measured_closing_brand(segments, words, split, focused, boundary, sound, duration, recognize_tail):
+    """Recheck one ambiguous brand onset, using a single uninterrupted French-context view."""
+    if (segments[-1]['text'] != FIXED_SIGNATURE_TEXT or segments[-2]['id'] != 'socials'
+        or segments[-2]['text'] != 'Suivez aussi Jamm Immo sur nos réseaux sociaux pour retrouver nos prochains conseils.'
+        or split < 5 or len(words) != split + 6 or len(focused) != 6):
+        return None
+    context, full = words[split - 5:split], words[split:]
+    context_words = [['pour'], ['retrouver'], ['nos'], ['prochains'], ['conseils']]
+    if ([tokens(w['word']) for w in context] != context_words or not supported_anchor_rows(context, sound, duration)
+        or not 0 < boundary - context[1]['start'] <= 3 or context[-1]['end'] != boundary
+        or full[0]['start'] < boundary or focused[0]['start'] < boundary - SIGNATURE_PREROLL_SECONDS - .001):
+        return None
+    observed = [w for row in words for w in tokens(row['word'])]
+    if sum(pair == ('prochains', 'conseils') for pair in zip(observed, observed[1:])) != 1:
+        return None
+
+    def overlap(left, right):
+        return max(left['start'], right['start']) < min(left['end'], right['end'])
+
+    def clean_continuation(rows, *, corroborating=False):
+        continuation = [tokens(r['word']) for r in rows]
+        rest = [w for group in continuation for w in group]
+        return (all(continuation) and not protected_speech(rest)
+                and not set(rest).intersection(('jam', 'jamm', 'jame', 'jamme', 'djam', 'imo', 'immo', 'bientot'))
+                and all(voiced_overlap(sound, r['start'], r['end']) > 0 for r in rows)
+                and voiced_overlap(sound, rows[0]['start'], duration) >= .9
+                and (corroborating or sum(voiced_overlap(sound, r['start'], r['end']) for r in rows) >= .9))
+
+    # A weak 'Jame' or 'Jamme' can trigger another listen, never a spelling correction.
+    # The two independent, timed 'Imo' anchors must already be strong.
+    for prior in (full, focused):
+        if ([tokens(r['word']) for r in prior[:2]] != [['a'], ['bientot']]
+            or tokens(prior[2]['word']) not in (['jame'], ['jamme']) or tokens(prior[3]['word']) != ['imo']
+            or not supported_anchor_rows(prior[:2], sound, duration, weak_first=True)
+            or not supported_anchor_rows(prior[2:4], sound, duration, weak_first=True)
+            or prior[2]['probability'] >= MIN_ALIGNMENT_ANCHOR_PROBABILITY
+            or not prior[1]['end'] <= prior[2]['start'] or not 0 <= prior[3]['start'] - prior[2]['end'] <= .101
+            or not prior[3]['end'] <= prior[4]['start'] < prior[4]['end'] <= prior[5]['start'] < prior[5]['end'] <= duration
+            or not clean_continuation(prior[4:], corroborating=True)):
+            return None
+    if not all(map(overlap, full, focused)):
+        return None
+    view = recognize_tail(context[1]['start'])
+    if not isinstance(view, list) or len(view) not in (10, 11):
+        return None
+    prior = context[-(len(view) - 6):]
+    prefix, ending = view[:-6], view[-6:]
+    if (not supported_anchor_rows(view[:len(prefix) + 3], sound, duration)
+        or [tokens(r['word']) for r in prefix] != context_words[-len(prefix):]
+        or not all(map(overlap, prior, prefix))
+        or view[0]['start'] < context[1]['start'] - SIGNATURE_PREROLL_SECONDS - .001
+        or ending[0]['start'] < boundary or not all(map(overlap, full, ending))
+        or not all(map(overlap, focused, ending)) or not clean_continuation(ending[4:])
+        or [tokens(r['word']) for r in ending[:4]] != [['a'], ['bientot'], ['jam'], ['imo']]):
+        return None
+    # Only the existing V11 exact spelling rule can grant credit. It requires
+    # distinct timed rows on one pass, speech over the slogan and no aliases.
+    return canonical_signature_brand(ending, sound, duration)
+
+
+def align_with_signature_retry(segments, words, duration, sound, recognize_tail, *, defer_domain=False,
+                               first_scene_start=0, reviewed_signature=False):
     align_scenes = partial(align, segments, duration=duration, audible=sound, defer_domain=defer_domain,
                            first_scene_start=first_scene_start)
     try:
@@ -569,6 +630,9 @@ def align_with_signature_retry(segments, words, duration, sound, recognize_tail,
                 normalized_tail = corroborated_dakar_signature(segments, words, split, tail, boundary, sound, duration)
             if normalized_tail is None and retry_error.metrics == {'matched_words': 2, 'expected_words': 10}:
                 normalized_tail = contextual_signature_tail(segments, words, split, tail, boundary, sound,
+                                                            duration, recognize_tail)
+                if normalized_tail is None and reviewed_signature:
+                    normalized_tail = measured_closing_brand(segments, words, split, tail, boundary, sound,
                                                             duration, recognize_tail)
             if normalized_tail is None:
                 raise
@@ -803,10 +867,10 @@ def measured_greeting_position(segments, words, duration, sound, raw):
 
 
 def align_with_phone_retry(segments, words, duration, sound, recognize_tail, recognize_phone, *,
-                           defer_domain=False, recognize_greeting=None, opening_pcm=None):
+                           defer_domain=False, recognize_greeting=None, opening_pcm=None, reviewed_signature=False):
     def remaining(full_words):
         return _align_with_phone_retry(segments, full_words, duration, sound, recognize_tail, recognize_phone,
-                                       defer_domain=defer_domain)
+                                       defer_domain=defer_domain, reviewed_signature=reviewed_signature)
 
     try:
         return remaining(words)
@@ -822,7 +886,8 @@ def align_with_phone_retry(segments, words, duration, sound, recognize_tail, rec
             # row is retained by the separate French content audit.
             try:
                 body = _align_with_phone_retry(segments[1:], words[index:], duration, sound, recognize_tail,
-                                               recognize_phone, defer_domain=defer_domain, first_scene_start=onset)
+                                               recognize_phone, defer_domain=defer_domain, first_scene_start=onset,
+                                               reviewed_signature=reviewed_signature)
             except AlignmentFailure as downstream:
                 if 'segment_index' in downstream.metrics:
                     downstream.metrics['segment_index'] += 1
@@ -848,8 +913,9 @@ def align_with_phone_retry(segments, words, duration, sound, recognize_tail, rec
 
 
 def _align_with_phone_retry(segments, words, duration, sound, recognize_tail, recognize_phone, *,
-                           defer_domain, first_scene_start=0):
+                           defer_domain, first_scene_start=0, reviewed_signature=False):
     align_scenes = partial(align_with_signature_retry, segments, duration=duration, sound=sound,
+                           reviewed_signature=reviewed_signature,
                            recognize_tail=recognize_tail, defer_domain=defer_domain, first_scene_start=first_scene_start)
     try:
         return align_scenes(words)
@@ -1009,6 +1075,7 @@ def main():
                 lambda start, end: recognize_audio_window(model, args.wav, start, end),
                 defer_domain=args.defer_domain_to_final,
                 opening_pcm=opening_pcm,
+                reviewed_signature=args.reviewed_source and not args.outro_boundary,
                 recognize_greeting=lambda boundary: recognize_audio_window(model, args.wav, 0, boundary, end_before=True),
             )
         try:
