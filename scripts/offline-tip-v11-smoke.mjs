@@ -149,13 +149,15 @@ async function main() {
     // The real Remotion mux and the independent WAV-only reference must agree on both
     // stereo AAC packet content and the mono samples used to recognize final speech.
     const reference = spawnSync('python3', ['-c', [
-      'from audit_tip_v11 import command, reference_aac_proof',
+      'from audit_tip_v11 import command, reference_aac_proof, decode_review_pcm',
       'from pathlib import Path',
       'import sys',
       'mix, sha, video = sys.argv[1:]',
       'reference, expected, actual = reference_aac_proof(Path(mix), sha, Path(video))',
       "final = command('ffmpeg', '-v', 'error', '-f', 'mov', '-i', video, '-map', '0:a:0', '-ac', '1', '-ar', '24000', '-f', 's16le', '-')",
       'assert expected == actual and reference == final',
+      'new_reference, new_expected, new_actual = reference_aac_proof(Path(mix), sha, Path(video), precise=True)',
+      "assert expected == new_expected == new_actual and new_reference == decode_review_pcm(video, 'mov', precise=True)",
     ].join('\n'), join(root, 'public', props.audio), manifest.mix_wav_sha256, video],
     { cwd: join(root, 'scripts'), encoding: 'utf8', timeout: 60_000 });
     assert.equal(reference.status, 0, reference.stderr);

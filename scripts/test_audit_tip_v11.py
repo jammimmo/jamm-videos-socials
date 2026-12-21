@@ -14,7 +14,8 @@ from align_tip_v11 import ASR_REVISION, GREETING_WINDOW_EVIDENCE, PHONE_WINDOW_E
 from align_tip_v11 import GREETING_POSITION_EVIDENCE, GREETING_VAD_SHA256
 from audit_tip_v11 import (
     AUDIO_PRESERVATION_WINDOW, CAPTION_SCENES, SAMPLE_RATE, bind_manifest, measure_audio,
-    command, find_lag, measure_audio_preservation, normalized_ocr_text, pcm, reference_aac_proof, sha256, verify_alignment,
+    command, decode_review_pcm, find_lag, measure_audio_preservation, normalized_ocr_text, pcm, reference_aac_proof,
+    sha256, verify_alignment,
 )
 from test_align_tip_v11 import SEGMENTS, speech
 
@@ -245,6 +246,48 @@ class V11FinalEvidenceTest(unittest.TestCase):
         self.assertEqual(proof['codec_reference']['over_limit_indices'], [3100, 3101, 3102, 3103, 3104])
         self.assertEqual(proof['codec_reference']['reference_aac_packets_sha256'],
                          proof['codec_reference']['rendered_aac_packets_sha256'])
+
+    def test_precise_review_preserves_multiple_quiet_bursts_without_exception_and_rejects_a_cut(self):
+        # Multiple sibilants between the passbands of the two resamplers.
+        # Same original WAV and AAC bytes. No threshold or time edits.
+        duration = 61
+        signal = array.array('h', [0]) * (duration * SAMPLE_RATE)
+        for index in range(4 * SAMPLE_RATE):
+            seconds = index / SAMPLE_RATE
+            envelope = min(1, index / 480, (4 * SAMPLE_RATE - index) / 480)
+            signal[index] = round(5000 * math.sin(2 * math.pi * (200 * seconds + 130 * seconds ** 2)) * envelope)
+        for second in (21, 31):
+            for index in range(1350):
+                envelope = min(1, index / 40, (1350 - index) / 40)
+                signal[second * SAMPLE_RATE + index] = round(90 * math.sin(
+                    2 * math.pi * 11500 * index / SAMPLE_RATE) * envelope)
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            mix, aac, master = root / 'mix.wav', root / 'audio.aac', root / 'mux.m4a'
+            with wave.open(str(mix), 'wb') as wav:
+                wav.setparams((1, 2, SAMPLE_RATE, 0, 'NONE', 'none'))
+                wav.writeframes(signal.tobytes())
+            command('node', Path(__file__).with_name('tip-v11-reference-aac.mjs'), mix, aac)
+            command('ffmpeg', '-v', 'error', '-i', aac, '-c:a', 'copy', '-use_editlist', '0', master)
+            legacy = decode_review_pcm(master, 'mov', precise=False)
+            exact = decode_review_pcm(master, 'mov', precise=True)
+            expected, packets, actual = reference_aac_proof(mix, sha256(mix.read_bytes()), master, precise=True)
+            self.assertEqual((packets, expected), (actual, exact))
+            self.assertEqual(len(legacy), len(exact))
+            lag = find_lag(signal, pcm(exact))
+            def check(decoded):
+                return measure_audio_preservation({'segments': [], 'durationInFrames': duration * 30},
+                                                  signal, signal, decoded, lag)
+            previous = check(legacy)
+            self.assertGreater(previous['windows_over_limit'], 6)
+            self.assertEqual(previous['status'], 'inconclusive')
+            result = check(exact)
+            self.assertEqual((result['status'], result['windows_over_limit']), ('matched', 0))
+            self.assertEqual(result['windows_checked'], previous['windows_checked'])
+            self.assertEqual(result['decoded_pcm_sha256'], sha256(exact))
+            edited = pcm(exact)
+            edited[lag+SAMPLE_RATE:lag+2*SAMPLE_RATE] = array.array('h', [0]) * SAMPLE_RATE
+            self.assertEqual(check(edited.tobytes())['status'], 'inconclusive')
 
     def test_ordinary_or_severe_measurements_do_not_invoke_the_reference_encoder(self):
         unused = Mock(side_effect=AssertionError)

@@ -283,7 +283,21 @@ def aac_packet_sha256(path, container):
     return match[1].decode('ascii')
 
 
-def reference_aac_proof(mix_path, expected_sha256, video):
+def decode_review_pcm(source, container, *, precise):
+    """The mono PCM shared by the waveform, every window, ASR and AAC reference."""
+    if container not in ('mov', 'aac') or not isinstance(precise, bool):
+        raise ValueError('Invalid review decoder')
+    # The default 48 -> 24 kHz filter attenuates quiet consonants near the
+    # 12 kHz Nyquist boundary. Use a longer filter with a narrower transition
+    # band. Do not change gain, suppress noise, trim samples or relax a limit.
+    conversion = ('-af', f'aresample={SAMPLE_RATE}:osf=s16:ochl=mono:filter_size=128:cutoff=0.99') if precise else (
+        '-ac', '1', '-ar', str(SAMPLE_RATE))
+    return command('ffmpeg', '-nostdin', '-v', 'error', '-xerror', '-protocol_whitelist', 'file,pipe',
+                   '-f', container, '-i', source, '-map', '0:a:0', '-t', str(MAX_PCM_SECONDS),
+                   *conversion, '-f', 's16le', '-')
+
+
+def reference_aac_proof(mix_path, expected_sha256, video, *, precise=False):
     """Independently encode only the canonical mono WAV with the render's locked AAC encoder."""
     mix_wav = limited_read(mix_path, MAX_PCM_SECONDS * SAMPLE_RATE * 2 + 4096)
     if sha256(mix_wav) != expected_sha256:
@@ -293,9 +307,7 @@ def reference_aac_proof(mix_path, expected_sha256, video):
         mix_path = Path(directory) / 'mix.wav'
         mix_path.write_bytes(mix_wav)
         command('node', Path(__file__).with_name('tip-v11-reference-aac.mjs'), mix_path, reference)
-        reference_pcm = command('ffmpeg', '-v', 'error', '-xerror', '-protocol_whitelist', 'file,pipe', '-f', 'aac',
-                                '-i', reference, '-map', '0:a:0', '-t', str(MAX_PCM_SECONDS),
-                                '-ac', '1', '-ar', str(SAMPLE_RATE), '-f', 's16le', '-')
+        reference_pcm = decode_review_pcm(reference, 'aac', precise=precise)
         return reference_pcm, aac_packet_sha256(reference, 'aac'), aac_packet_sha256(video, 'mov')
 
 
@@ -574,14 +586,13 @@ def audit(args):
                 alignment_data, alignment, media_sha, sha256(limited_read(args.raw_wav, 8 * 1024 * 1024)),
                 narration_sha, mix_sha, args.mix_wav.name,
             )
-        decoded_pcm = command('ffmpeg', '-v', 'error', '-protocol_whitelist', 'file,pipe', '-f', 'mov',
-                            '-i', video, '-map', '0:a:0',
-                            '-t', str(MAX_PCM_SECONDS), '-ac', '1', '-ar', str(SAMPLE_RATE), '-f', 's16le', '-')
+        decoded_pcm = decode_review_pcm(video, 'mov', precise=True)
         decoded = pcm(decoded_pcm)
         audio = measure_audio(alignment['segments'], narration, mix, decoded)
         preservation = measure_audio_preservation(
             alignment, narration, mix, decoded_pcm, audio.get('lag_samples'),
-            reference_proof=(lambda: reference_aac_proof(args.mix_wav, mix_sha, video)) if bound and audio['passed'] else None,
+            reference_proof=(lambda: reference_aac_proof(args.mix_wav, mix_sha, video, precise=True))
+            if bound and audio['passed'] else None,
             mix_wav_sha256=mix_sha,
         )
         text = measure_text(video, alignment, args.ocr_language)
