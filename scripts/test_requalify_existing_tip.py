@@ -1,11 +1,27 @@
 import base64
 import json
 import unittest
-from requalify_existing_tip import sealed_inputs
+from unittest.mock import patch
+from requalify_existing_tip import sealed_inputs, sealed_pcm
 from audit_tip_v11 import sha256
 
 
 class TestSealedMasterInputs(unittest.TestCase):
+    def test_only_the_sealed_decoder_can_be_used_for_both_checks(self):
+        with patch('requalify_existing_tip.decode_review_pcm',
+                   side_effect=lambda *_, precise: b'current' if precise else b'legacy') as decoder:
+            def proof(audio, speech):
+                return {'audio_preservation': {'decoded_pcm_sha256': sha256(audio)},
+                        'final_french_speech': {'decoded_pcm_sha256': sha256(speech)}}
+            with self.assertRaisesRegex(ValueError, 'fingerprint differ'):
+                sealed_pcm('master', proof(b'legacy', b'current'))
+            decoder.assert_not_called()
+            self.assertEqual(sealed_pcm('master', proof(b'legacy', b'legacy')), (b'legacy', False))
+            decoder.assert_called_once_with('master', 'mov', precise=False)
+            self.assertEqual(sealed_pcm('master', proof(b'current', b'current')), (b'current', True))
+            with self.assertRaisesRegex(ValueError, 'fingerprint differ'):
+                sealed_pcm('master', proof(b'other', b'other'))
+
     def test_context_report_manifest_video_and_voice_must_all_match(self):
         video, wav = b'original video', b'reviewed narration'
         audio, media = sha256(wav), sha256(video)

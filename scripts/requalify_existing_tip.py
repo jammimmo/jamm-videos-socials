@@ -6,7 +6,7 @@ import subprocess
 import sys
 
 from audit_tip_v11 import (command, limited_read, MAX_VIDEO_BYTES, MAX_PCM_SECONDS, SAMPLE_RATE, sha256,
-                           wave_pcm, measure_audio_preservation, reference_aac_proof)
+                           wave_pcm, measure_audio_preservation, reference_aac_proof, decode_review_pcm)
 from audit_tip_v11_brand_cta import FRAME_PLAN, measure_brand_samples
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -37,15 +37,25 @@ def sealed_inputs(ctx, report_data, media, narration):
     return report, manifest
 
 
+def sealed_pcm(video, report):
+    # Select solely by the two previously sealed fingerprints, before any
+    # quality measurement. Never switch decoding methods on a failed check.
+    expected = report['audio_preservation']['decoded_pcm_sha256']
+    error = 'Original decoder and speech fingerprint differ'
+    require(expected == report['final_french_speech']['decoded_pcm_sha256'], error)
+    for precise in (False, True):
+        decoded = decode_review_pcm(video, 'mov', precise=precise)
+        if sha256(decoded) == expected:
+            return decoded, precise
+    raise ValueError(error)
+
+
 def remeasure(root):
     ctx = json.loads((root / 'context').read_bytes())
     video = root / 'media'
     narration = limited_read(root / 'narration', WAV_LIMIT)
     report, manifest = sealed_inputs(ctx, limited_read(root / 'report', 1024 * 1024), limited_read(video, MAX_VIDEO_BYTES), narration)
-    decoded = command('ffmpeg', '-v', 'error', '-xerror', '-nostdin', '-protocol_whitelist', 'file,pipe', '-f', 'mov', '-i', video,
-                      '-map', '0:a:0', '-t', str(MAX_PCM_SECONDS), '-ac', '1', '-ar', str(SAMPLE_RATE), '-f', 's16le', '-')
-    require(sha256(decoded) == report['audio_preservation']['decoded_pcm_sha256']
-            == report['final_french_speech']['decoded_pcm_sha256'], 'Original decoder and speech fingerprint differ')
+    decoded, precise = sealed_pcm(video, report)
     (root / 'decoded').write_bytes(decoded)
     effects_path, mix_path = root / 'effects.wav', root / 'mix.wav'
     command('node', ROOT / 'scripts/recover-tip-effects.mjs', root / 'report', root / 'narration', root / 'decoded', effects_path)
@@ -58,7 +68,8 @@ def remeasure(root):
     mix_sha = manifest['mix_wav_sha256']
     require(sha256(mix) == mix_sha, 'Independently reconstructed source mix differs')
     audio = measure_audio_preservation({}, wave_pcm(narration), wave_pcm(mix), decoded, report['audio_preservation']['lag_samples'],
-                                       effects=lambda _: fx, reference_proof=lambda: reference_aac_proof(mix_path, mix_sha, video),
+                                       effects=lambda _: fx, reference_proof=lambda: reference_aac_proof(
+                                           mix_path, mix_sha, video, precise=precise),
                                        mix_wav_sha256=mix_sha)
     require(audio['status'] == 'matched', 'Media failed independent audio preservation')
     plan = [(c['label'], c['frame']) for c in report['final_brand_cta_visibility']['checks']]
