@@ -1,0 +1,42 @@
+{
+  "parking": {
+    "title": "Parking rare à Dakar",
+    "lines": [
+      "Un parking central est un luxe à Dakar avec des places rares.",
+      "Vérifiez les possibilités de stationnement avant de choisir un logement au centre.",
+      "Observez les options de garage ou de parking sécurisé à proximité de votre futur logement.",
+      "Voyez si les rues avoisinantes offrent des places de stationnement suffisantes pour vos besoins.",
+      "Choisissez un logement qui répond à vos besoins en matière de stationnement."
+    ]
+  },
+  "agent": {
+    "title": "Comment vérifier l’identité d’un agent ?",
+    "lines": [
+      "Vous cherchez un agent immobilier pour acheter ou louer un bien, mais êtes-vous sûr de son identité?",
+      "Vérifiez si l'agent a une carte professionnelle en demandant à la voir ou en vérifiant sur le site.",
+      "Assurez-vous que l'agent est bien affilié à une agence immobilière reconnue et vérifiez les références.",
+      "N'hésitez pas à contacter l'agence pour confirmer les informations et éviter les surprises.",
+      "En vérifiant ces éléments, vous pouvez éviter les faux agents et trouver un professionnel de confiance!"
+    ]
+  },
+  "salon": {
+    "title": "Salon immense ? 3 repères à vérifier",
+    "lines": [
+      "Sur la photo de cette annonce à Dakar, le salon paraît immense, mais où mettrez-vous la table à manger ?",
+      "Comparez les vues prises depuis des angles opposés en suivant le même mur entre la fenêtre et la porte.",
+      "Demandez une photo depuis le seuil du salon pour repérer le passage à laisser libre vers les chambres.",
+      "Faites préciser la longueur et la largeur de la pièce, puis la distance entre les ouvertures qui vous intéressent.",
+      "Sur un croquis à l’échelle, placez votre table et vérifiez qu’il reste assez de recul pour tirer les chaises."
+    ]
+  },
+  "kitchen": {
+    "title": "Cuisine sans air ? 3 indices à repérer",
+    "lines": [
+      "Vous faites revenir les oignons pour le yassa et toute la maison en profite, même les chambres du fond.",
+      "Avec l’accord du propriétaire, ouvrez la fenêtre de la cuisine pour voir si elle donne sur un espace fermé.",
+      "Au-dessus de la cuisinière, cherchez une hotte et repérez le conduit qui pourrait servir à évacuer les vapeurs.",
+      "Si vous trouvez une hotte, demandez si elle évacue l’air dehors ou le renvoie dans la cuisine après filtration.",
+      "Si la vapeur reste dans la pièce, faites préciser comment vous pourrez aérer la cuisine pendant la cuisson du riz."
+    ]
+  }
+}
