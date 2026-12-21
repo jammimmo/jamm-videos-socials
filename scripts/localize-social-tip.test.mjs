@@ -10,7 +10,9 @@ import {sourceDigest,parseJob,prepareEdition,sha} from './lib/terrain-edition.mj
 import {recordEdition} from './lib/edition-audio.mjs';
 import {isCompactTake} from './tip-v11-outro.mjs';
 import {terrainFor} from '../src/compositions/AdviceTerrain.tsx';
-import {fieldStory} from '../src/compositions/AdviceFieldStory.tsx';
+import {AdviceFieldStory, fieldStory} from '../src/compositions/AdviceFieldStory.tsx';
+import {renderAdviceMotionPanel} from '../src/compositions/AdviceMotionPanel.tsx';
+import guides from '../src/compositions/advice-motion.json' with {type:'json'};
 import {IllustratedScene} from '../src/compositions/TipV11Illustrations.tsx';
 import {tipV11CaptionMask,captionSampleFrames} from '../src/compositions/tip-v11-caption-geometry.ts';
 import {TIP_DELIVERY_ORIGIN} from './tip-v11-reviewed-narration.mjs';
@@ -179,4 +181,96 @@ test('every call is bound to exact body, source and action, stale jobs never con
   await assert.rejects(dispatchEdition(event,env,{request,produce:assert.fail}));
   assert.deepEqual(calls,['claim']);
   assert.deepEqual(await readdir(root),[]);
+});
+
+const motionIds=['hook','step1','step2','step3','takeaway'];
+const graphics=props=>renderToStaticMarkup(renderAdviceMotionPanel(props));
+function viewAt(subject,step,locale,elapsed,duration=6) {
+  const {title,lines}=guides[subject];
+  const story=fieldStory(title,lines[step],motionIds[step],locale);
+  const view=AdviceFieldStory({story,elapsed,duration,title,locale,compact:false,fontsReady:false});
+  const layers=React.Children.toArray(view.props.children);
+  const drawing=layers.find(layer=>layer.type==='svg');
+  assert.equal(drawing.props.style.left,130);
+  assert.equal(drawing.props.style.top,507);
+  assert.equal(drawing.props.width,'700');
+  assert.equal(drawing.props.height,'428');
+  assert.equal(layers.at(-1).props.title,step===0?title:story.label);
+  return {panel:renderToStaticMarkup(drawing),photo:layers[0].props.style.transform};
+}
+
+test('twenty narrated actions use source-bound artwork with no text, image motion or independent clock',()=>{
+  const middle=new Set();
+  for(const [key,row] of Object.entries(guides)) {
+    assert.equal(row.lines.length,5);
+    for(const [step,sourceText] of row.lines.entries()){
+      const frame=progress=>graphics({sourceTitle:row.title,sourceText,locale:'fr',step,progress,elapsed:progress*6});
+      const clean=svg=>svg.replace(/ data-(?:phase|advice-motion)="[^"]*"/gu,'');
+      const first=frame(.125),last=frame(.875);
+      assert.notEqual(clean(first),clean(last));
+      assert.equal(first,frame(.125));
+      assert.match(first,/<svg [^>]*width="700" height="428" viewBox="0 0 700 428"/u);
+      assert.doesNotMatch(first,/<(?:text|image|video|audio|foreignObject|animate|script)\b|NaN|Infinity|undefined|href=/iu);
+      middle.add(clean(frame(.5)));
+      for(const locale of ['fr','wo','en']){
+        const early=viewAt(key,step,locale,.75), late=viewAt(key,step,locale,5.25);
+        assert.equal(early.photo,late.photo);
+        assert.ok(early.panel.includes(first));
+        assert.ok(late.panel.includes(last));
+        const retimed=viewAt(key,step,locale,.75,3);
+        assert.ok(retimed.panel.includes(graphics({sourceTitle:row.title,sourceText,step,locale,progress:.25,elapsed:.75})));
+      }
+    }
+  }
+  assert.equal(middle.size,20,'Distinct drawings after stripping phase metadata');
+});
+
+test('the approved cover, unrelated sources, greetings and the signature are outside the panel route',()=>{
+  for(const [subject,{title,lines}] of Object.entries(guides)){
+    for(const locale of ['fr','wo','en']){
+      assert.doesNotMatch(viewAt(subject,0,locale,0).panel,/data-advice-motion/u);
+      assert.equal(fieldStory(title,lines[0],'greeting',locale).motion,undefined);
+      assert.equal(fieldStory(title,lines[0],'signature',locale),undefined);
+      assert.equal(fieldStory(title,lines[2],'step1',locale).motion,undefined);
+      assert.equal(fieldStory(title+' !',lines[2],'step2',locale).motion,undefined);
+      assert.equal(fieldStory(title,lines[2]+' autre','step2',locale).motion,undefined);
+    }
+  }
+});
+
+test('isolated motion panel refuses a mismatched title, step, language or timestamp',()=>{
+  const {salon,parking}=guides;
+  const args={sourceTitle:salon.title,sourceText:salon.lines[1],step:1,locale:'wo',progress:.5,elapsed:3};
+  for(const bad of [{sourceTitle:parking.title},{sourceText:salon.lines[0]},{step:1.5},{step:5},{step:-1},
+    {locale:'de'},{progress:NaN},{progress:1.01},{progress:-1},{elapsed:Infinity},{elapsed:-.01}]){
+    assert.throws(()=>graphics({...args,...bad}),/Unmatched advice motion scene/u);
+  }
+});
+
+test('the edition planner routes the four original scripts to their timed panel in all locales',async()=>{
+  for(const {title,lines} of Object.values(guides)){
+    for(const locale of ['fr','wo','en']){
+      const {source,job}=fixture(locale,{titleFr:title,segments:lines.map(fr=>({fr}))});
+      // Only test the hand-off. Never request a translation or a recording.
+      const plan=await prepareEdition(source,job,async()=>translated);
+      assert.equal(plan.sourceTitle,title);
+      assert.deepEqual(plan.sourceSegments.map(s=>s.id),motionIds);
+      for(const [step,s] of plan.sourceSegments.entries()){
+        assert.equal(s.text,lines[step]);
+        assert.equal(terrainFor(plan.sourceTitle,s,locale),undefined);
+        const story=fieldStory(plan.sourceTitle,s.text,s.id,locale);
+        assert.deepEqual(story.motion,{sourceTitle:title,sourceText:s.text});
+        assert.equal(plan.segments.find(segment=>segment.id===s.id).text,locale==='fr'?s.text:translated.lines[step]);
+      }
+    }
+  }
+});
+
+test('the render receipt covers both the motion artwork and the exact source cues',async()=>{
+  const {collectTipV11StaticFiles}=await import('./tip-v11-render-manifest.mjs');
+  const {files}=await collectTipV11StaticFiles(process.cwd());
+  for(const path of ['src/compositions/AdviceFieldStory.tsx','src/compositions/AdviceMotionPanel.tsx',
+    'src/compositions/advice-motion.json']){
+    assert.deepEqual(files.filter(([file])=>file===path),[[path,sha(await readFile(path))]]);
+  }
 });

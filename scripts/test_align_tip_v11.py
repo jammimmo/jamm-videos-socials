@@ -971,3 +971,48 @@ class ReviewedClosingBrandTests(unittest.TestCase):
         with self.assertRaises(SignatureEvidenceError):
             self.close()
         self.decoder.assert_called_once()
+
+    def test_reviewed_mixed_language_suffix_can_have_different_word_breaks(self):
+        # Same audio intervals, but the mixed-language suffix is segmented
+        # into 2, 3 and 4 rows. Keep the credit limited to the French words.
+        for source in (self.crop, self.wider):
+            row = source.pop()
+            source.extend([{**row, 'word':'syl', 'end':61.76}, {**row, 'word':'labe', 'start':61.76}])
+        row = self.wider.pop(-3)
+        self.wider[-2:-2] = [{**row, 'word':'te', 'end':60.90}, {**row, 'word':'st', 'start':60.90}]
+        result = self.close()
+        self.assertTrue(result['reviewRequired'])
+        self.assertEqual(result['method'], 'french-v11-word-anchors-signature-retry')
+        self.assertEqual(self.decoder.call_count, 2)
+        self.assertEqual(result['segments'][-1]['text'], self.scenes[-1]['text'])
+        self.assertEqual(result['segments'][-1]['end'], result['durationInFrames'] / 30)
+        with self.assertRaises(SignatureEvidenceError):
+            self.close(reviewed=False)
+
+    def test_segmented_slogan_still_requires_speech_matching_the_other_passes(self):
+        for source in (self.full, self.crop, self.wider):
+            saved = list(source)
+            row = source.pop()
+            source.extend([{**row, 'word':'syl', 'end':61.76}, {**row, 'word':'labe', 'start':61.76}])
+            for change in [{'word':'jamais'}, {'word':'15'}, {'word':'Jamm'}, {'word':'Immo'},
+                           {'word':'!'}, {'start':61.55}, {'end':float('nan')}, {'end':64},
+                           {'start':61.76, 'end':61.76}]:
+                original = source[-1]
+                source[-1] = {**original, **change}
+                # Test the new evidence path directly. The ordinary aligner
+                # may independently count a literal brand token as a third word.
+                from align_tip_v11 import measured_closing_brand
+                with self.subTest(change=change):
+                    self.assertIsNone(measured_closing_brand(
+                        self.scenes, self.body + self.full, len(self.body), self.crop,
+                        58.3, self.sound, self.duration, lambda _: self.wider))
+                    if change.get('word') not in ('Jamm', 'Immo'):
+                        with self.assertRaises(AlignmentFailure):
+                            self.close()
+                source[-1] = original
+            source[:] = saved
+        # A newly asserted extra row is voiced but has no counterpart.
+        self.sound.insert(-1, (61.16,61.30))
+        self.wider.insert(-1, {**self.wider[-1], 'word':'extra', 'start':61.16, 'end':61.30})
+        with self.assertRaises(SignatureEvidenceError):
+            self.close()

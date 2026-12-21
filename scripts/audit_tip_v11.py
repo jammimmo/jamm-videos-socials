@@ -29,6 +29,9 @@ from audit_tip_v11_speech import measure_final_french_speech
 SAMPLE_RATE = 24_000
 FPS = 30
 MAX_VIDEO_BYTES = 50 * 1024 * 1024
+MAX_ALIGNMENT_BYTES = 64 * 1024
+# Leave room below the unchanged 128 KiB delivery limit.
+MAX_ARCHIVED_REPORT_BYTES = 124 * 1024
 MAX_PCM_SECONDS = 121
 MAX_LAG_SAMPLES = 1_440
 CAPTION_SCENES = ('greeting', 'hook', 'step1', 'step2', 'step3', 'takeaway')
@@ -568,8 +571,60 @@ def bind_manifest(manifest_data, props_data, alignment_data, alignment, media_sh
             'render_manifest_b64': base64.b64encode(manifest_data).decode('ascii')}
 
 
+def private_alignment_report(report, alignment_data, alignment, report_path):
+    """Optionally retain only the audited bytes on the private render route.
+
+    The workflow selects the output. Actual authorization and integrity still
+    require the existing job-bound report hash, OIDC and private callback.
+    """
+    job = os.environ.get('TIP_JOB_ID', '')
+    if (os.environ.get('TIP_REQUIRED_RENDER_ATTESTATION') != '1'
+        or os.environ.get('GITHUB_EVENT_NAME') != 'repository_dispatch'
+        or os.environ.get('GITHUB_WORKFLOW_REF') !=
+           'jammimmo/jamm-videos-socials/.github/workflows/render-social-tip.yml@refs/heads/main'
+        or not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', job)
+        or report_path != Path('out/batch') / f'tip-{job}.audit.json'
+        or not report.get('render_manifest_b64') or alignment.get('provenance') != ASR_REVISION
+        or alignment.get('reviewRequired') is not True):
+        return report
+
+    # verify_alignment and bind_manifest already checked this same in-memory
+    # snapshot against the WAV, render props, MP4 and embedded manifest.
+    if not 0 < len(alignment_data) <= MAX_ALIGNMENT_BYTES or sha256(alignment_data) != report['alignment_sha256']:
+        raise ValueError('Invalid private alignment binding')
+
+    # Do not copy arbitrary extension fields, duplicate keys, alternate
+    # encodings or decoder traces. Accept only the current aligner's output.
+    if (set(alignment) - {'segments', 'captions', 'durationInFrames', 'method', 'reviewRequired',
+                          'phoneGroups', 'listenFor', 'provenance', 'greetingEvidenceMethod',
+                          'greetingPositionEvidence', 'phoneEvidenceMethod', 'domainEvidenceMethod',
+                          'deferredChecks'}
+        or any(set(row) - {'id', 'start', 'end', 'text', 'caption'} or
+               ('caption' in row and not isinstance(row['caption'], str)) for row in alignment['segments'])
+        or any(set(row) != {'start', 'end', 'text'} for row in alignment['captions'])
+        or not isinstance(alignment.get('phoneGroups'), list)
+        or any(not isinstance(row, dict) or set(row) != {'start', 'end'}
+               or not all(type(v) in (int, float) and math.isfinite(v) for v in row.values())
+               or not 0 <= row['start'] < row['end'] <= alignment['durationInFrames'] / FPS + .1
+               for row in alignment['phoneGroups'])
+        or set(alignment.get('greetingPositionEvidence', {})) - {
+            'end_sample', 'speech_samples_16k', 'prefix_pcm_sha256', 'vad_sha256', 'words_evaluated'}
+        or alignment.get('listenFor') != ['greeting and signature in Wolof', 'voice and accent']
+        or ('deferredChecks' in alignment and alignment['deferredChecks'] != ['domain_audio', 'visible_domain_cta'])
+        or ('domainEvidenceMethod' in alignment and alignment['domainEvidenceMethod'] != 'bounded-domain-anchors-final-mp4')
+        or json.dumps(alignment, ensure_ascii=False, allow_nan=False).encode('utf-8') != alignment_data):
+        return report
+
+    # Never reserialize the bytes being archived, truncate the existing
+    # report or change a verdict to make room. Match main() including its LF.
+    archived = {**report, 'alignment_b64': base64.b64encode(alignment_data).decode('ascii')}
+    if len(json.dumps(archived, indent=2, sort_keys=True).encode('utf-8')) + 1 > MAX_ARCHIVED_REPORT_BYTES:
+        return report
+    return archived
+
+
 def audit(args):
-    alignment_data = limited_read(args.alignment, 64 * 1024)
+    alignment_data = limited_read(args.alignment, MAX_ALIGNMENT_BYTES)
     narration, narration_sha = read_wave(args.narration_wav)
     alignment = verify_alignment(alignment_data, narration)
     mix, mix_sha = read_wave(args.mix_wav)
@@ -602,7 +657,7 @@ def audit(args):
         visibility = {'final_brand_cta_visibility': measure_final_brand_cta(
             video, alignment, args.brand_logo, args.ocr_language,
         )} if getattr(args, 'brand_logo', None) else {}
-    return {
+    report = {
         'contract': 'tip-v11-fr-objective-media-evidence-v1',
         'passed': audio['passed'] and text['passed'],
         'media_sha256': media_sha, 'media_bytes': media_bytes,
@@ -616,6 +671,9 @@ def audit(args):
         **speech,
         **visibility,
     }
+    if bound:
+        return private_alignment_report(report, alignment_data, alignment, args.report)
+    return report
 
 
 def main():

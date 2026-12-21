@@ -26,6 +26,7 @@ const V11_STATIC_FILES = [
   'scripts/tip-v11-outro.mjs',
   'scripts/tip-v11-reviewed-narration.mjs', 'scripts/tip-v11-workflow-oidc.mjs', 'scripts/voice-profile.mjs',
   'src/index.ts', 'src/Root.tsx', 'src/compositions/AdvicePhotoOpening.tsx', 'src/compositions/AdviceTerrain.tsx',
+  'src/compositions/AdviceMotionPanel.tsx', 'src/compositions/advice-motion.json',
   'src/compositions/AdviceFieldMarks.tsx', 'src/compositions/AdviceFieldStory.tsx', 'src/compositions/FieldDiagrams.tsx',
   'src/compositions/FieldProperty.tsx', 'src/compositions/FieldTravel.tsx', 'src/compositions/FieldNotice.tsx',
   'src/compositions/TipTerrainLabels.ts', 'src/compositions/advice-terrain-wo.json', 'scripts/lib/terrain-wolof.mjs',

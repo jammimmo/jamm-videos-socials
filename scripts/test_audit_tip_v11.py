@@ -8,14 +8,14 @@ import random
 from tempfile import TemporaryDirectory
 import unittest
 import wave
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from align_tip_v11 import ASR_REVISION, GREETING_WINDOW_EVIDENCE, PHONE_WINDOW_EVIDENCE, align, align_with_signature_retry, tokens
 from align_tip_v11 import GREETING_POSITION_EVIDENCE, GREETING_VAD_SHA256
 from audit_tip_v11 import (
     AUDIO_PRESERVATION_WINDOW, CAPTION_SCENES, SAMPLE_RATE, bind_manifest, measure_audio,
     command, decode_review_pcm, find_lag, measure_audio_preservation, normalized_ocr_text, pcm, reference_aac_proof,
-    sha256, verify_alignment,
+    audit, private_alignment_report, sha256, verify_alignment,
 )
 from test_align_tip_v11 import SEGMENTS, speech
 
@@ -423,6 +423,101 @@ class V11FinalEvidenceTest(unittest.TestCase):
                          {'narration_text_sha256': mix}, {'props_sha256': mix}):
             with self.assertRaisesRegex(ValueError, 'differs from the audited render inputs'):
                 bind_manifest(json.dumps(manifest | override).encode(), *args)
+
+
+class PrivateAlignmentReportTest(unittest.TestCase):
+    def setUp(self):
+        self.job = '12345678-abcd-1234-1234-123456789abc'
+        self.file = Path('out/batch') / f'tip-{self.job}.audit.json'
+        self.env = {
+            'TIP_JOB_ID': self.job, 'TIP_REQUIRED_RENDER_ATTESTATION': '1',
+            'GITHUB_EVENT_NAME': 'repository_dispatch',
+            'GITHUB_WORKFLOW_REF': 'jammimmo/jamm-videos-socials/.github/workflows/render-social-tip.yml@refs/heads/main',
+        }
+        self.data = align(SEGMENTS, speech(SEGMENTS), 70) | {'provenance': ASR_REVISION}
+        self.raw = json.dumps(self.data, ensure_ascii=False).encode()
+        self.assertEqual(verify_alignment(self.raw), self.data)
+        self.report = {'alignment_sha256': sha256(self.raw), 'render_manifest_b64': 'e30=',
+                       'status': 'needs_review', 'editorial_approval': False}
+
+    def test_archive_retains_original_bytes_after_both_audit_and_manifest_checks(self):
+        # Exercise the production reader, binder and writer of the optional
+        # field without rendering media or acquiring any provider credentials.
+        from types import SimpleNamespace
+        args = SimpleNamespace(alignment=Path('alignment'), video=Path('master'), report=self.file,
+                               narration_wav=Path('nar.wav'), mix_wav=Path('mix.wav'),
+                               render_manifest=Path('manifest'), render_props=Path('props'),
+                               raw_wav=Path('raw.wav'), ocr_language='fra', measure_final_french=False)
+        props = {**self.data, 'audio': 'audio/voiceovers/mix.wav', 'title': 'Titre',
+                 'assistantEnabled': False, 'visualTopic': 'general'}
+        rows = self.data['segments']
+        props_bytes = json.dumps(props).encode()
+        manifest = {
+            'contract': 'tip-v11-fr-render-inputs-v1', 'assistant_enabled': False, 'visual_topic': 'general',
+            'title_sha256': sha256(props['title'].encode()),
+            'rendered_advice_sha256': sha256(' '.join(row['text'] for row in rows[1:6]).encode()),
+            'narration_text_sha256': sha256(' '.join(row['text'] for row in rows).encode()),
+            'props_sha256': sha256(props_bytes), 'alignment_sha256': sha256(self.raw),
+            'raw_wav_sha256': sha256(b'raw'), 'narration_wav_sha256': sha256(b'voice'),
+            'mix_wav_sha256': sha256(b'voice'), 'media_sha256': sha256(b'media'),
+        }
+        inputs = {args.alignment: self.raw, args.render_props: props_bytes, args.raw_wav: b'raw',
+                  args.render_manifest: json.dumps(manifest).encode()}
+        with patch.dict('os.environ', self.env, clear=True), \
+             patch('audit_tip_v11.limited_read', side_effect=lambda path, limit: inputs[path]), \
+             patch('audit_tip_v11.snapshot_video', return_value=(sha256(b'media'), 100)), \
+             patch('audit_tip_v11.read_wave', return_value=([], sha256(b'voice'))), \
+             patch('audit_tip_v11.decode_review_pcm', return_value=bytes(12)), \
+             patch('audit_tip_v11.media_shape', return_value={'passed': True}), \
+             patch('audit_tip_v11.measure_audio', return_value={'passed': True}), \
+             patch('audit_tip_v11.measure_audio_preservation', return_value={'status': 'inconclusive'}), \
+             patch('audit_tip_v11.measure_text', return_value={'passed': False}):
+            result = audit(args)
+            raw = base64.b64decode(result.pop('alignment_b64'), validate=True)
+            self.assertEqual(raw, self.raw)
+            bound = json.loads(base64.b64decode(result['render_manifest_b64'], validate=True))
+            self.assertEqual(sha256(raw), bound['alignment_sha256'])
+            self.assertEqual(sha256(raw), result['alignment_sha256'])
+            self.assertFalse(result['editorial_approval'])
+            self.assertEqual(result['status'], 'needs_review')
+            with patch.dict('os.environ', {'TIP_REQUIRED_RENDER_ATTESTATION': ''}):
+                self.assertEqual(audit(args), result)
+            inputs[args.alignment] += b' '
+            with self.assertRaisesRegex(ValueError, 'differs from the audited render inputs'):
+                audit(args)
+            inputs[args.alignment] = b'{}'
+            with self.assertRaisesRegex(ValueError, 'Invalid V11 alignment'):
+                audit(args)
+
+    def test_only_the_attested_private_main_render_may_retain_alignment(self):
+        for key in self.env:
+            with self.subTest(key=key), patch.dict('os.environ', self.env | {key: ''}, clear=True):
+                self.assertIs(private_alignment_report(self.report, self.raw, self.data, self.file), self.report)
+        with patch.dict('os.environ', self.env, clear=True):
+            self.assertIs(private_alignment_report(self.report, self.raw, self.data, Path('public/report')), self.report)
+            for data in [self.data | {'reviewRequired': False}, self.data | {'provenance': 'fixture'},
+                         self.data | {'decoderTrace': 'private'}, self.data | {'phoneGroups': [{'trace': 1}]}]:
+                blob = json.dumps(data, ensure_ascii=False).encode()
+                report = self.report | {'alignment_sha256': sha256(blob)}
+                self.assertIs(private_alignment_report(report, blob, data, self.file), report)
+            self.assertNotIn('alignment_b64', private_alignment_report({}, self.raw, self.data, self.file))
+            with self.assertRaisesRegex(ValueError, 'alignment binding'):
+                private_alignment_report(self.report, self.raw + b' ', self.data, self.file)
+
+    def test_omit_only_the_extension_when_the_exact_report_would_exceed_124_kib(self):
+        with patch.dict('os.environ', self.env, clear=True):
+            payload = self.report | {'padding': ''}
+            size = lambda report: len(json.dumps(report, indent=2, sort_keys=True).encode()) + 1
+            included = private_alignment_report(payload, self.raw, self.data, self.file)
+            payload['padding'] = 'x' * (124 * 1024 - size(included))
+            self.assertEqual(size(private_alignment_report(payload, self.raw, self.data, self.file)), 124 * 1024)
+            payload['padding'] += 'x'
+            self.assertIs(private_alignment_report(payload, self.raw, self.data, self.file), payload)
+            self.assertNotIn('alignment_b64', payload)
+            oversized = bytes(65537)
+            with self.assertRaisesRegex(ValueError, 'alignment binding'):
+                private_alignment_report(self.report | {'alignment_sha256': sha256(oversized)},
+                                         oversized, self.data, self.file)
 
 
 if __name__ == '__main__':

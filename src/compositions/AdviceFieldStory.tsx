@@ -1,5 +1,6 @@
 import React from 'react';
 import {AbsoluteFill, Img, staticFile} from 'remotion';
+import {adviceMotionSubject, renderAdviceMotionPanel} from './AdviceMotionPanel';
 import photos from './advice-terrain.json';
 import {FaucetEvidence} from './TipV11Water';
 import {LocalizedHeadline} from './AdvicePhotoOpening';
@@ -46,7 +47,9 @@ export function fieldStory(title:string, sourceText:string, id:string, locale:Ti
   const label = step === 4 ? {fr:'À retenir', wo:'Fàttalikul', en:'Takeaway'}[locale] : choice[titleIndex];
   // A stable composition for a topic, including on the independent cover.
   const angle = Array.from(title).reduce((n,ch) => (31*n+ch.charCodeAt(0))%47,0);
-  return {tap, topic, words, label, step, asset, angle};
+  const motion = id !== 'greeting' && adviceMotionSubject(title, sourceText, step)
+    ? {sourceTitle:title, sourceText} : undefined;
+  return {tap, topic, words, label, step, asset, angle, motion};
 }
 
 export function AdviceFieldStory({story, elapsed, duration, title, compact, fontsReady, locale}: {
@@ -55,15 +58,19 @@ export function AdviceFieldStory({story, elapsed, duration, title, compact, font
 }) {
   const {asset, tap, topic, words, label, step, angle} = story;
   const p = Math.min(1,elapsed / Math.max(.1,duration));
-  const progress = (1-Math.cos(p*Math.PI))/2;
+  // Leave the exact cover frame, the translated layout and the audio path alone.
+  // A narrated action uses a fixed backdrop, with the art only inside its SVG.
+  const panel = story.motion && (step !== 0 || elapsed > 0)
+    ? renderAdviceMotionPanel({...story.motion,locale,step,progress:p,elapsed}) : undefined;
+  const progress = panel ? 0 : (1-Math.cos(p*Math.PI))/2;
   return <AbsoluteFill data-terrain={topic} style={{background:'#051731'}}>
     <Img src={staticFile('tip-v11/'+asset)} style={{width:1080,height:1620,
       transformOrigin:(25+angle)+'% 45%', transform:'scale('+(1.05+angle/300+progress*.055)+')'}}/>
     <AbsoluteFill style={{background:'linear-gradient(180deg,#051731 84px,rgba(5,23,49,.66) 380px,rgba(5,23,49,.13) 615px,rgba(5,23,49,.54) 890px,rgba(5,23,49,.92) 1100px,#051731 1450px)'}}/>
     <svg width="700" height="428" viewBox="0 0 700 428" style={{position:'absolute',top:507,left:130,
       filter:'drop-shadow(0px 14px 20px rgba(5,23,49,.42))'}} aria-hidden>
-      {tap ? <g transform="translate(131 -18) scale(.77)"><FaucetEvidence t={elapsed}/></g>
-        : <IllustratedScene {...{topic,words,step,p,t:elapsed}}/>}
+      {panel ?? (tap ? <g transform="translate(131 -18) scale(.77)"><FaucetEvidence t={elapsed}/></g>
+        : <IllustratedScene {...{topic,words,step,p,t:elapsed}}/>)}
     </svg>
     {step > 0 && <div style={{position:'absolute',left:150,top:934,display:'flex',alignItems:'center',
       gap:20,fontWeight:700,fontSize:31}}>
