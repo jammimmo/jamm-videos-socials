@@ -331,6 +331,50 @@ class SourceScoringTest(unittest.TestCase):
         self.assertEqual((proof['point_words_credited'], proof['protected_names_credited']), (0, 0))
         self.assertEqual(held['observed_words'], [None] * len(FIXED_SOCIALS_WORDS))
 
+        # The same utterance can recover only from a complete, audible view.
+        from align_tip_v11 import align, audible_windows
+        alignment = align(self.plan['segments'], [{'word': w, 'start': a, 'end': b} for w, a, b, _ in rows],
+                          70, list(audible_windows(self.data, SAMPLE_RATE)), defer_domain=True)
+        origin = round(alignment['segments'][-2]['start'] * SAMPLE_RATE) / SAMPLE_RATE
+        focused = [[w, a - origin, b - origin, .95] for w, a, b, _ in rows[first:first + len(FIXED_SOCIALS_WORDS)]]
+        focused[0][2] = focused[1][1] = point - origin - .1
+        focused[1][2] = focused[2][1] = point - origin + .1
+        read = Mock(return_value=focused)
+        recovered = self.run_source(rows=rows, window=read)
+        self.assertEqual([call['stage'] for call in recovered['recognizer_diagnostics']], ['full_audio', 'audit_socials'])
+        read.assert_called_once()
+        self.assertEqual(recovered['status'], 'matched')
+        self.assertEqual(recovered['segments'][:-1], report['segments'][:-1])
+        self.assertEqual(recovered['segments'][-1]['observed_words'], ['suivez', None, *FIXED_SOCIALS_WORDS[2:]])
+        self.assertEqual(recovered['narration_wav_sha256'], report['narration_wav_sha256'])
+        self.assertEqual(recovered['decoded_pcm_sha256'], report['decoded_pcm_sha256'])
+
+    def test_source_reads_shortened_farewell_with_verified_context_once_without_another_voice(self):
+        from align_tip_v11 import FIXED_SIGNATURE_TEXT, SIGNATURE_PREROLL_SECONDS
+        self.plan = {**self.plan, 'segments': [*SEGMENTS[:-1], {'id': 'signature', 'text': FIXED_SIGNATURE_TEXT}]}
+        rows = [(r['word'], r['start'], r['end'], .95) for r in speech(self.plan['segments'])]
+        full = rows[:-8]
+        def focus(path):
+            # Sample-identical crops starting at the previous word pair on the last read.
+            with wave.open(str(path), 'rb') as clip:
+                n = clip.getnframes()
+                offset = 70 * SAMPLE_RATE - n
+                self.assertEqual(clip.readframes(n), self.data[2 * offset:])
+            short = math.floor((full[-3][2] - SIGNATURE_PREROLL_SECONDS) * SAMPLE_RATE)
+            longer = math.floor((full[-4][1] - SIGNATURE_PREROLL_SECONDS) * SAMPLE_RATE)
+            self.assertIn(offset, (short, longer))
+            take = full[-2:] if offset == short else rows[-12:]
+            return [(w, a - offset / SAMPLE_RATE, b - offset / SAMPLE_RATE, p) for w, a, b, p in take]
+        read = Mock(side_effect=focus)
+        report = self.run_source(rows=full, window=read)
+        self.assertEqual(report['status'], 'matched', report.get('reason'))
+        self.assertEqual([c['stage'] for c in report['recognizer_diagnostics']],
+                         ['full_audio', 'alignment_signature', 'alignment_signature'])
+        self.assertEqual(read.call_count, 2)
+        self.assertEqual(report['narration_wav_sha256'], sha256(self.wav))
+        self.assertEqual(len(report['segments']), 10)
+        self.assertIn('signature', report['excluded_segments'])
+
     def test_pre_alignment_diagnostics_at_65183_ms(self):
         duration = 65.183
         samples = struct.pack('<h', 800) * round(duration * SAMPLE_RATE)

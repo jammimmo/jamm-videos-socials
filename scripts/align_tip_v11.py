@@ -473,6 +473,54 @@ def corroborated_dakar_signature(segments, words, split, focused, boundary, soun
     return window
 
 
+def contextual_signature_tail(segments, words, split, focused, boundary, sound, duration, recognize_tail):
+    """Read the end once with context if both previous views stopped at the same farewell."""
+    if (segments[-1]['text'] != FIXED_SIGNATURE_TEXT or segments[-2]['id'] != 'socials'
+        or split < 2 or len(words) != split + 2 or len(focused) != 2):
+        return None
+    context, full = words[split - 2:split], words[split:]
+    if (context[-1]['end'] != boundary or full[0]['start'] < boundary
+        or not 0 < boundary - context[0]['start'] <= 2
+        or [tokens(r['word']) for r in context] != [['prochains'], ['conseils']]
+        or not supported_anchor_rows(context, sound, duration)):
+        return None
+    observed = [token for row in words for token in tokens(row['word'])]
+    if sum(pair == ('prochains', 'conseils') for pair in zip(observed, observed[1:])) != 1:
+        return None
+    for view in (full, focused):
+        if ([tokens(r['word']) for r in view] != [['a'], ['bientot']]
+            or not supported_anchor_rows(view, sound, duration, weak_first=True)):
+            return None
+
+    def overlap(left, right):
+        return max(left['start'], right['start']) < min(left['end'], right['end'])
+
+    after = max(full[-1]['end'], focused[-1]['end'])
+    if not all(map(overlap, full, focused)) or voiced_overlap(sound, after, duration) < .9:
+        return None
+    # No prompt, vocabulary hint, waveform change or stitching between decodes.
+    view = recognize_tail(context[0]['start'])
+    if (not isinstance(view, list) or not 8 <= len(view) <= 16
+        or not supported_anchor_rows(view, sound, duration)
+        or view[0]['start'] < context[0]['start'] - SIGNATURE_PREROLL_SECONDS - .001
+        or view[2]['start'] < boundary
+        or [tokens(r['word']) for r in view[:4]] != [['prochains'], ['conseils'], ['a'], ['bientot']]
+        or not all(map(overlap, context + full, view[:4])) or not all(map(overlap, focused, view[2:4]))
+        or view[4]['start'] < after - .001):
+        return None
+    tail = view[2:]
+    # Require a complete brand followed by distinct voiced continuation.
+    # Nothing after the brand is certified as a Wolof transcription.
+    rest = [tokens(r['word']) for r in tail[4:]]
+    if (not all(rest) or protected_speech([token for row in rest for token in row])
+        or sum(voiced_overlap(sound, r['start'], r['end']) for r in tail[4:]) < .9
+        or any(token in ('jamm', 'immo', 'jam', 'imo', 'djam', 'bientot') for row in rest for token in row)):
+        return None
+    if [tokens(r['word']) for r in tail[2:4]] == [['jamm'], ['immo']]:
+        return tail
+    return canonical_signature_brand(tail, sound, duration)
+
+
 def align_with_signature_retry(segments, words, duration, sound, recognize_tail, *, defer_domain=False, first_scene_start=0):
     align_scenes = partial(align, segments, duration=duration, audible=sound, defer_domain=defer_domain,
                            first_scene_start=first_scene_start)
@@ -519,6 +567,9 @@ def align_with_signature_retry(segments, words, duration, sound, recognize_tail,
             normalized_tail = canonical_signature_brand(tail, sound, duration)
             if normalized_tail is None:
                 normalized_tail = corroborated_dakar_signature(segments, words, split, tail, boundary, sound, duration)
+            if normalized_tail is None and retry_error.metrics == {'matched_words': 2, 'expected_words': 10}:
+                normalized_tail = contextual_signature_tail(segments, words, split, tail, boundary, sound,
+                                                            duration, recognize_tail)
             if normalized_tail is None:
                 raise
             try:
